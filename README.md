@@ -354,21 +354,35 @@ redaction:
 
 ## Current Repository State
 
-This repository currently contains the initial Axolotl library scaffold only:
+This repository currently contains the Iteration 0 library contract spike:
 
 ```text
 src/
   Axolotl/
-    Axolotl.csproj
+    OperationDefinition.cs
+    OperationVersion.cs
+    CompiledOperation.cs
+    OperationExecutionContext.cs
+    OperationExecutionResult.cs
+    Security/
+    Adapters/
+    Compilation/
+    Http/
+tests/
+  Axolotl.Tests/
+docs/
+  samples/
+    customers.create.yaml
 ```
 
-There is intentionally no implementation code yet. The first implementation step is the Iteration 0 library contract spike.
+The project builds a single package, `Axolotl.Mesh`, from the existing `src/Axolotl` project. The current code defines contracts and compilation behavior only; it does not execute HTTP calls yet.
 
 ## Build
 
 ```bash
 dotnet restore Axolotl.sln
 dotnet build Axolotl.sln --configuration Release
+dotnet test Axolotl.sln --configuration Release
 ```
 
 ## Release

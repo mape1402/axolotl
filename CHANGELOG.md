@@ -6,10 +6,17 @@ All notable changes to Axolotl will be documented in this file.
 
 ### Added
 
+- Added Iteration 0 library contracts for operation definitions, versions, compiled operations, execution context/results, errors, policies, and redaction.
+- Added adapter contracts, adapter execution/validation result models, and adapter capability primitives.
+- Added secret reference parsing/extraction plus the `ISecretResolver` abstraction.
+- Added deterministic operation compilation with checksum, required capability collection, and secret reference collection.
+- Added the initial HTTP adapter configuration draft.
+- Added a `customers.create` YAML sample and contract tests for the Iteration 0 acceptance criteria.
 - Added an initial library-first work plan for the Axolotl.Mesh contract spike.
 
 ### Changed
 
+- Changed the package identity to `Axolotl.Mesh` while keeping the existing single project structure.
 - Refocused the README on Axolotl.Mesh as a .NET library instead of a platform surface.
 
 ## [v0.1.0] - 2026-10-07
