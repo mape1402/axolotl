@@ -22,7 +22,7 @@ public sealed class ExecutionRoadmapTests
     public void DependencyInjectionRegistersCoreInterfaces()
     {
         IServiceCollection services = new ServiceCollection();
-        services.AddAxolotlMesh();
+        services.AddAxolotl();
 
         using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions
         {

@@ -1,0 +1,48 @@
+key: customers.create
+version: 1.0.0
+kind: http
+name: Create customer
+
+input:
+  schema: customers.create.input.v1
+  validation: customers.create.input-validation.v1
+
+output:
+  schema: customers.create.output.v1
+  validation: customers.create.output-validation.v1
+
+mapping:
+  request: customers.create.request-map.v1
+  response: customers.create.response-map.v1
+
+adapter:
+  method: POST
+  baseUrl: ${config:ExternalApis:Crm:BaseUrl}
+  path: /external/crm/customers/${input.customerId}
+  headers:
+    Content-Type: application/json
+    X-Correlation-Id: ${context.correlationId}
+  body:
+    customerId: ${input.customerId}
+    name: ${input.name}
+    requestedBy: ${metadata.requestedBy}
+    correlationId: ${context.correlationId}
+  auth:
+    mode: bearer
+    token: ${config:ExternalApis:Crm:AccessToken}
+  expectedStatusCodes: [201]
+  requestBodySizeLimitBytes: 4096
+  responseBodySizeLimitBytes: 4096
+
+execution:
+  timeoutMs: 5000
+  retry:
+    attempts: 0
+    strategy: none
+
+redaction:
+  headers:
+    - Authorization
+  bodyPaths:
+    - $.accessToken
+    - $.token

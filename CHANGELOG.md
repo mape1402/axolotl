@@ -26,6 +26,11 @@ All notable changes to Axolotl will be documented in this file.
 - Added HTTP authentication support for bearer, basic, API key header, and API key query modes.
 - Added HTTP response normalization for JSON, text, and empty responses with request and response body size limits.
 - Added configurable HTTP client registration through the dependency injection helper.
+- Added the clean `AddAxolotl().Use...` builder composition API.
+- Added `UseOperations(...)` and `IOperationProvider` for loading compiled operations from YAML file patterns.
+- Added default resolution for `${config:...}` and `${env...}` references.
+- Added a ButterMorph builder hook for mapper and validator bridge implementations.
+- Added a more complete `Axolotl.Sample.Api` project that exposes HTTP endpoints and consumes configured operations through Axolotl.
 
 ### Changed
 
@@ -33,6 +38,7 @@ All notable changes to Axolotl will be documented in this file.
 - Refocused the README on Axolotl.Mesh as a .NET library instead of a platform surface.
 - Changed XML documentation coverage from convention to enforced build rule for public APIs.
 - Changed the runnable sample to exercise dependency-injected HTTP configuration with path, query, header, body, and auth templating.
+- Changed samples and documentation to use `AddAxolotl().UseOperations(...).UseButterMorph().UseHttp()`.
 
 ## [v0.1.0] - 2026-10-07
 

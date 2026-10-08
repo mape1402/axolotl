@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Axolotl.Mesh;
 using Axolotl.Mesh.DependencyInjection;
-using Axolotl.Mesh.Http;
 using Axolotl.Mesh.Yaml;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,14 +20,15 @@ internal static class Program
     {
         IServiceCollection services = new ServiceCollection();
 
+        services.AddSingleton<ISecretResolver, SampleSecretResolver>();
+        services.AddSingleton<ISampleRunner, SampleRunner>();
+        services.AddSingleton<ISampleHttpRequestRecorder, SampleHttpRequestRecorder>();
+        services.AddTransient<SampleHttpMessageHandler>();
+
         services
-            .AddAxolotlMesh()
-            .AddAxolotlHttpAdapter(builder =>
-                builder.ConfigurePrimaryHttpMessageHandler<SampleHttpMessageHandler>())
-            .AddSingleton<ISampleRunner, SampleRunner>()
-            .AddSingleton<ISecretResolver, SampleSecretResolver>()
-            .AddSingleton<ISampleHttpRequestRecorder, SampleHttpRequestRecorder>()
-            .AddTransient<SampleHttpMessageHandler>();
+            .AddAxolotl()
+            .UseHttp(http =>
+                http.HttpClient.ConfigurePrimaryHttpMessageHandler<SampleHttpMessageHandler>());
 
         await using var serviceProvider = services.BuildServiceProvider(
             new ServiceProviderOptions

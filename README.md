@@ -238,11 +238,19 @@ The default executor now exposes the first in-process execution path through:
 
 The default mapper and validator are pass-through implementations, so applications can start with the built-in path and add stricter behavior only where needed.
 
-Applications should consume these services through interfaces. `Axolotl.Mesh` includes dependency injection helpers so concrete implementations stay in the composition root:
+Applications should consume these services through interfaces. `Axolotl.Mesh` includes one composition entry point and capability methods:
 
-- `AddAxolotlMesh()`
-- `AddAxolotlHttpAdapter()`
-- `AddAxolotlHttpAdapter(builder => ...)`
+```csharp
+services
+    .AddAxolotl()
+    .UseOperations(operations => operations.FromYamlFiles("operations/*.yaml"))
+    .UseButterMorph()
+    .UseHttp();
+```
+
+`UseHttp()` registers the HTTP capability only. Operation URLs, paths, headers, auth, config values, and secrets belong in operation configuration, not in the HTTP service registration.
+
+`UseButterMorph()` is the composition hook for ButterMorph-backed mapper and validator bridges. The core package keeps mapping and validation behind `IOperationPayloadMapper` and `IOperationPayloadValidator` so ButterMorph can own contract interpretation without forcing Axolotl to implement that logic itself.
 
 The HTTP adapter supports templated URLs, query parameters, headers, and JSON request bodies. Templates can read from input payloads, execution context, caller metadata, and resolved secret references:
 
@@ -270,6 +278,8 @@ Rules:
 - Operation definitions may contain secret references, never secret values.
 - Compiled operations may contain secret references, never secret values.
 - Secret resolution happens at execution time.
+- `${config:path}` resolves from `IConfiguration` when configuration is registered in the application service collection.
+- `${env.NAME}` resolves from environment variables.
 - Logs and diagnostics must redact configured headers and JSON paths.
 - Secret providers should be pluggable.
 
@@ -346,37 +356,33 @@ Input customer payload -> transform -> POST /customers -> transform response -> 
 
 ## Quickstart
 
-Create and execute an HTTP operation in-process through dependency injection:
+Create and execute an HTTP operation through the Axolotl builder:
 
 ```csharp
 using System.Text.Json.Nodes;
 using Axolotl.Mesh;
 using Axolotl.Mesh.DependencyInjection;
-using Axolotl.Mesh.Http;
-using Axolotl.Mesh.Yaml;
 using Microsoft.Extensions.DependencyInjection;
 
 IServiceCollection services = new ServiceCollection();
 
 services
-    .AddAxolotlMesh()
-    .AddAxolotlHttpAdapter()
-    .AddSingleton<ISecretResolver, MySecretResolver>();
-
-services.AddHttpClient(HttpAdapterConfiguration.AdapterKind);
+    .AddAxolotl()
+    .UseOperations(operations => operations.FromYamlFiles("operations/*.yaml"))
+    .UseButterMorph()
+    .UseHttp();
 
 using var serviceProvider = services.BuildServiceProvider();
 
-IOperationYamlLoader yamlLoader = serviceProvider.GetRequiredService<IOperationYamlLoader>();
-IOperationCompiler compiler = serviceProvider.GetRequiredService<IOperationCompiler>();
+IOperationProvider operationProvider = serviceProvider.GetRequiredService<IOperationProvider>();
 IOperationExecutor executor = serviceProvider.GetRequiredService<IOperationExecutor>();
 
-var loaded = yamlLoader.Load(File.ReadAllText("customers.create.yaml"));
-var compiled = compiler.Compile(loaded.OperationVersion!).Operation!;
+CompiledOperation operation = await operationProvider.GetAsync("customers.create")
+    ?? throw new InvalidOperationException("Operation was not found.");
 
 var result = await executor.ExecuteAsync(new OperationExecutionRequest
 {
-    Operation = compiled,
+    Operation = operation,
     Context = new OperationExecutionContext
     {
         CorrelationId = "sample-correlation",
@@ -393,7 +399,7 @@ var result = await executor.ExecuteAsync(new OperationExecutionRequest
 });
 ```
 
-`MySecretResolver` is application code that implements `ISecretResolver`. The runnable sample shows a complete implementation with constructor-injected services.
+Applications can replace `ISecretResolver`, `IOperationPayloadMapper`, and `IOperationPayloadValidator` through dependency injection or through the ButterMorph builder hook.
 
 
 ## YAML Draft
@@ -420,8 +426,8 @@ mapping:
 
 adapter:
   method: POST
-  baseUrl: ${secret.crm.baseUrl}
-  path: /customers/${input.id}
+  baseUrl: ${config:ExternalApis:Crm:BaseUrl}
+  path: /external/crm/customers/${input.id}
   query:
     source: ${metadata.source}
     trace: ${context.correlationId}
@@ -435,7 +441,7 @@ adapter:
     correlationId: ${context.correlationId}
   auth:
     mode: bearer
-    token: ${secret.crm.accessToken}
+    token: ${config:ExternalApis:Crm:AccessToken}
   expectedStatusCodes: [200, 201]
   requestBodySizeLimitBytes: 4096
   responseBodySizeLimitBytes: 4096
@@ -473,14 +479,19 @@ src/
     Adapters/
     Compilation/
     Http/
+    Operations/
+    DependencyInjection/
 tests/
   Axolotl.Tests/
+samples/
+  Axolotl.Sample/
+  Axolotl.Sample.Api/
 docs/
   samples/
     customers.create.yaml
 ```
 
-The project builds a single package, `Axolotl.Mesh`, from the existing `src/Axolotl` project. The current code includes contract models, deterministic compilation, in-process execution, HTTP adapter execution, YAML loading, mapping and validation extension points, retry policy execution, and redacted diagnostics.
+The project builds a single package, `Axolotl.Mesh`, from the existing `src/Axolotl` project. The current code includes contract models, deterministic compilation, in-process execution, operation loading, HTTP adapter execution, YAML loading, mapping and validation extension points, retry policy execution, and redacted diagnostics.
 
 ## Build
 
@@ -493,7 +504,7 @@ dotnet pack Axolotl.sln --configuration Release --output ./nupkgs
 
 ## Sample
 
-The repository includes a runnable sample at `samples/Axolotl.Sample`.
+The repository includes a console sample at `samples/Axolotl.Sample`.
 
 The sample loads `docs/samples/customers.create.yaml`, compiles it, executes it through the HTTP adapter with a local deterministic handler, validates the normalized output, and verifies that secret values are redacted from diagnostics. It uses dependency injection from startup and consumes Axolotl.Mesh through interfaces.
 
@@ -501,10 +512,26 @@ The sample loads `docs/samples/customers.create.yaml`, compiles it, executes it 
 dotnet run --project samples/Axolotl.Sample/Axolotl.Sample.csproj --configuration Release --framework net8.0
 ```
 
+The repository also includes a more complete API sample at `samples/Axolotl.Sample.Api`.
+
+The API sample exposes `/customers` and `/orders`, loads operations from `operations/*.yaml`, resolves external HTTP settings from `appsettings.json`, and uses Axolotl to call local fake CRM endpoints under `/external/crm/...`.
+
+```bash
+dotnet run --project samples/Axolotl.Sample.Api/Axolotl.Sample.Api.csproj --configuration Release --framework net8.0 --urls http://localhost:5088
+```
+
+Example request:
+
+```bash
+curl -X POST http://localhost:5088/customers \
+  -H "Content-Type: application/json" \
+  -d "{\"customerId\":\"cust-100\",\"name\":\"Ada Lovelace\"}"
+```
+
 ## Current Limitations
 
 - Circuit breaker settings are model-only in this prerelease slice; retry and timeout behavior are executable.
-- The built-in mapper and validator are pass-through defaults. Applications can replace them through `OperationExecutorOptions`.
+- The built-in mapper and validator are pass-through defaults. Applications can replace them through the builder or through dependency injection.
 - YAML loading is included in the single package for now. A separate YAML package can be reconsidered before a stable release.
 
 ## Release

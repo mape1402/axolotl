@@ -327,11 +327,11 @@ public sealed class HttpAdapterBehaviorTests
                 Content = new StringContent("""{"ok":true}""", Encoding.UTF8, "application/json")
             }));
         IServiceCollection services = new ServiceCollection();
+        services.AddSingleton(handler);
         services
-            .AddSingleton(handler)
-            .AddAxolotlMesh()
-            .AddAxolotlHttpAdapter(builder =>
-                builder.ConfigurePrimaryHttpMessageHandler(serviceProvider =>
+            .AddAxolotl()
+            .UseHttp(http =>
+                http.HttpClient.ConfigurePrimaryHttpMessageHandler(serviceProvider =>
                     serviceProvider.GetRequiredService<CapturingHttpMessageHandler>()));
 
         using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions

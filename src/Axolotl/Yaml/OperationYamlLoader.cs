@@ -75,13 +75,19 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
                 ? null
                 : new OperationContractReference
                 {
-                    Id = document.Input.Schema
+                    Id = document.Input.Schema,
+                    Snapshot = document.Input.Snapshot is null
+                        ? null
+                        : JsonSerializer.SerializeToNode(document.Input.Snapshot, AxolotlJson.Options)?.AsObject()
                 },
             OutputContract = document.Output?.Schema is null
                 ? null
                 : new OperationContractReference
                 {
-                    Id = document.Output.Schema
+                    Id = document.Output.Schema,
+                    Snapshot = document.Output.Snapshot is null
+                        ? null
+                        : JsonSerializer.SerializeToNode(document.Output.Snapshot, AxolotlJson.Options)?.AsObject()
                 },
             RequestMapping = document.Mapping?.Request is null
                 ? null
@@ -310,6 +316,8 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
         public string? Schema { get; set; }
 
         public string? Validation { get; set; }
+
+        public object? Snapshot { get; set; }
     }
 
     private sealed class YamlMappingDocument
