@@ -2,10 +2,13 @@
 
   <PropertyGroup>
     <IsPackable>true</IsPackable>
-    <PackageId>Axolotl</PackageId>
-    <Title>Axolotl</Title>
+    <PackageId>Axolotl.Mesh</PackageId>
+    <Title>Axolotl.Mesh</Title>
+    <AssemblyName>Axolotl.Mesh</AssemblyName>
+    <RootNamespace>Axolotl.Mesh</RootNamespace>
     <PackageType>Dependency</PackageType>
-    <Description>Initial Axolotl library package.</Description>
+    <Description>Library primitives for defining, compiling, and executing external operations through adapters.</Description>
+    <PackageTags>$(PackageTags);operations;adapters;external-systems</PackageTags>
   </PropertyGroup>
 
 </Project>
