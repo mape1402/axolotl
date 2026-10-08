@@ -482,6 +482,16 @@ dotnet test Axolotl.sln --configuration Release
 dotnet pack Axolotl.sln --configuration Release --output ./nupkgs
 ```
 
+## Sample
+
+The repository includes a runnable sample at `samples/Axolotl.Sample`.
+
+The sample loads `docs/samples/customers.create.yaml`, compiles it, executes it through the HTTP adapter with a local deterministic handler, validates the normalized output, and verifies that secret values are redacted from diagnostics.
+
+```bash
+dotnet run --project samples/Axolotl.Sample/Axolotl.Sample.csproj --configuration Release --framework net8.0
+```
+
 ## Current Limitations
 
 - Circuit breaker settings are model-only in this prerelease slice; retry and timeout behavior are executable.
