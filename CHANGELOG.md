@@ -22,12 +22,17 @@ All notable changes to Axolotl will be documented in this file.
 - Added package readiness documentation and quickstart examples.
 - Added a runnable `Axolotl.Sample` console project that verifies YAML loading, compilation, HTTP execution, normalized output, and diagnostic redaction.
 - Added dependency injection registration helpers for core Axolotl.Mesh services and the HTTP adapter.
+- Added HTTP template expansion for paths, query parameters, headers, and JSON body templates.
+- Added HTTP authentication support for bearer, basic, API key header, and API key query modes.
+- Added HTTP response normalization for JSON, text, and empty responses with request and response body size limits.
+- Added configurable HTTP client registration through the dependency injection helper.
 
 ### Changed
 
 - Changed the package identity to `Axolotl.Mesh` while keeping the existing single project structure.
 - Refocused the README on Axolotl.Mesh as a .NET library instead of a platform surface.
 - Changed XML documentation coverage from convention to enforced build rule for public APIs.
+- Changed the runnable sample to exercise dependency-injected HTTP configuration with path, query, header, body, and auth templating.
 
 ## [v0.1.0] - 2026-10-07
 

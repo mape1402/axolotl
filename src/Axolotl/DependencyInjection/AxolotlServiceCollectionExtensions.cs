@@ -43,10 +43,44 @@ public static class AxolotlServiceCollectionExtensions
         this IServiceCollection services,
         string httpClientName = HttpAdapterConfiguration.AdapterKind)
     {
+        return AddAxolotlHttpAdapter(services, httpClientName, configureHttpClient: null);
+    }
+
+    /// <summary>
+    /// Registers the built-in HTTP operation adapter and allows the named <see cref="HttpClient"/> to be configured.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configureHttpClient">The HTTP client builder configuration callback.</param>
+    /// <returns>The same service collection for chaining.</returns>
+    public static IServiceCollection AddAxolotlHttpAdapter(
+        this IServiceCollection services,
+        Action<IHttpClientBuilder> configureHttpClient)
+    {
+        ArgumentNullException.ThrowIfNull(configureHttpClient);
+
+        return AddAxolotlHttpAdapter(
+            services,
+            HttpAdapterConfiguration.AdapterKind,
+            configureHttpClient);
+    }
+
+    /// <summary>
+    /// Registers the built-in HTTP operation adapter and allows the named <see cref="HttpClient"/> to be configured.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="httpClientName">The HTTP client name used to create adapter clients.</param>
+    /// <param name="configureHttpClient">The optional HTTP client builder configuration callback.</param>
+    /// <returns>The same service collection for chaining.</returns>
+    public static IServiceCollection AddAxolotlHttpAdapter(
+        this IServiceCollection services,
+        string httpClientName,
+        Action<IHttpClientBuilder>? configureHttpClient)
+    {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(httpClientName);
 
-        services.AddHttpClient<IAxolotlOperationAdapter, HttpOperationAdapter>(httpClientName);
+        var builder = services.AddHttpClient<IAxolotlOperationAdapter, HttpOperationAdapter>(httpClientName);
+        configureHttpClient?.Invoke(builder);
 
         return services;
     }

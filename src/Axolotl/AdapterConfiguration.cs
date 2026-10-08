@@ -18,7 +18,7 @@ public sealed record AdapterConfiguration
     public JsonObject Settings { get; init; } = [];
 
     /// <summary>
-    /// Gets the runtime capabilities required to execute this adapter configuration.
+    /// Gets the adapter capabilities required to execute this adapter configuration.
     /// </summary>
     public string[] RequiredCapabilities { get; init; } = [];
 }

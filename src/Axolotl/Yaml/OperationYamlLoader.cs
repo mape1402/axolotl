@@ -129,8 +129,37 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
         {
             errors.Add(InvalidConfiguration("Adapter configuration is required."));
         }
+        else
+        {
+            ValidateAdapter(document.Adapter, errors);
+        }
 
         return errors;
+    }
+
+    private static void ValidateAdapter(YamlAdapterDocument adapter, List<OperationError> errors)
+    {
+        if (adapter.Auth?.Mode is { } mode &&
+            !Enum.TryParse<HttpAuthMode>(mode, ignoreCase: true, out _))
+        {
+            errors.Add(InvalidConfiguration($"HTTP auth mode '{mode}' is not supported."));
+        }
+
+        ValidateSecretReference(adapter.Auth?.Token, "HTTP auth token", errors);
+        ValidateSecretReference(adapter.Auth?.Username, "HTTP auth username", errors);
+        ValidateSecretReference(adapter.Auth?.Password, "HTTP auth password", errors);
+    }
+
+    private static void ValidateSecretReference(
+        string? expression,
+        string name,
+        List<OperationError> errors)
+    {
+        if (!string.IsNullOrWhiteSpace(expression) &&
+            !SecretReference.TryParse(expression, out _))
+        {
+            errors.Add(InvalidConfiguration($"{name} must be a supported secret reference."));
+        }
     }
 
     private static AdapterConfiguration? CreateAdapterConfiguration(YamlOperationDocument document)
@@ -151,10 +180,42 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
             BodyTemplate = adapter.Body is null
                 ? null
                 : JsonSerializer.SerializeToNode(adapter.Body, AxolotlJson.Options),
-            ExpectedStatusCodes = adapter.ExpectedStatusCodes ?? []
+            ExpectedStatusCodes = adapter.ExpectedStatusCodes ?? [],
+            Auth = CreateAuthConfiguration(adapter.Auth),
+            RequestBodySizeLimitBytes = adapter.RequestBodySizeLimitBytes,
+            ResponseBodySizeLimitBytes = adapter.ResponseBodySizeLimitBytes
         };
 
         return configuration.ToAdapterConfiguration();
+    }
+
+    private static HttpAuthConfiguration? CreateAuthConfiguration(YamlAuthDocument? document)
+    {
+        if (document is null)
+        {
+            return null;
+        }
+
+        var mode = Enum.TryParse<HttpAuthMode>(document.Mode, ignoreCase: true, out var parsedMode)
+            ? parsedMode
+            : HttpAuthMode.None;
+
+        return new HttpAuthConfiguration
+        {
+            Mode = mode,
+            Token = ParseOptionalSecretReference(document.Token),
+            Username = ParseOptionalSecretReference(document.Username),
+            Password = ParseOptionalSecretReference(document.Password),
+            HeaderName = document.HeaderName,
+            QueryName = document.QueryName
+        };
+    }
+
+    private static SecretReference? ParseOptionalSecretReference(string? expression)
+    {
+        return !string.IsNullOrWhiteSpace(expression) && SecretReference.TryParse(expression, out var reference)
+            ? reference
+            : null;
     }
 
     private static OperationValidationReference[] CreateValidationReferences(YamlOperationDocument document)
@@ -272,7 +333,28 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
 
         public object? Body { get; set; }
 
+        public YamlAuthDocument? Auth { get; set; }
+
         public int[]? ExpectedStatusCodes { get; set; }
+
+        public long? RequestBodySizeLimitBytes { get; set; }
+
+        public long? ResponseBodySizeLimitBytes { get; set; }
+    }
+
+    private sealed class YamlAuthDocument
+    {
+        public string? Mode { get; set; }
+
+        public string? Token { get; set; }
+
+        public string? Username { get; set; }
+
+        public string? Password { get; set; }
+
+        public string? HeaderName { get; set; }
+
+        public string? QueryName { get; set; }
     }
 
     private sealed class YamlExecutionDocument

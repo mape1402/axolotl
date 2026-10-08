@@ -125,7 +125,9 @@ public sealed class OperationContractTests
         Assert.IsTrue(sample.Contains("version: 1.0.0", StringComparison.Ordinal));
         Assert.IsTrue(sample.Contains("kind: http", StringComparison.Ordinal));
         Assert.IsTrue(sample.Contains("baseUrl: ${secret.crm.baseUrl}", StringComparison.Ordinal));
-        Assert.IsTrue(sample.Contains("Authorization: Bearer ${secret.crm.accessToken}", StringComparison.Ordinal));
+        Assert.IsTrue(sample.Contains("path: /customers/${input.id}", StringComparison.Ordinal));
+        Assert.IsTrue(sample.Contains("token: ${secret.crm.accessToken}", StringComparison.Ordinal));
+        Assert.IsTrue(sample.Contains("correlationId: ${context.correlationId}", StringComparison.Ordinal));
         Assert.IsTrue(sample.Contains("$.password", StringComparison.Ordinal));
     }
 

@@ -18,11 +18,24 @@ mapping:
 adapter:
   method: POST
   baseUrl: ${secret.crm.baseUrl}
-  path: /customers
+  path: /customers/${input.id}
+  query:
+    source: ${metadata.source}
+    trace: ${context.correlationId}
   headers:
     Content-Type: application/json
-    Authorization: Bearer ${secret.crm.accessToken}
+    X-Correlation-Id: ${context.correlationId}
+  body:
+    externalId: ${input.id}
+    name: ${input.name}
+    source: ${metadata.source}
+    correlationId: ${context.correlationId}
+  auth:
+    mode: bearer
+    token: ${secret.crm.accessToken}
   expectedStatusCodes: [200, 201]
+  requestBodySizeLimitBytes: 4096
+  responseBodySizeLimitBytes: 4096
 
 execution:
   timeoutMs: 10000

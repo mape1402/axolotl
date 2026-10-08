@@ -242,6 +242,18 @@ Applications should consume these services through interfaces. `Axolotl.Mesh` in
 
 - `AddAxolotlMesh()`
 - `AddAxolotlHttpAdapter()`
+- `AddAxolotlHttpAdapter(builder => ...)`
+
+The HTTP adapter supports templated URLs, query parameters, headers, and JSON request bodies. Templates can read from input payloads, execution context, caller metadata, and resolved secret references:
+
+```text
+${input.customerId}
+${context.correlationId}
+${metadata.source}
+${secret.provider.key}
+```
+
+Built-in HTTP authentication modes include bearer token, basic authentication, API key header, and API key query parameter. Response handling normalizes JSON, text, and empty bodies while enforcing optional request and response size limits.
 
 ## Security And Secrets
 
@@ -365,8 +377,17 @@ var compiled = compiler.Compile(loaded.OperationVersion!).Operation!;
 var result = await executor.ExecuteAsync(new OperationExecutionRequest
 {
     Operation = compiled,
+    Context = new OperationExecutionContext
+    {
+        CorrelationId = "sample-correlation",
+        Metadata = new Dictionary<string, string>
+        {
+            ["source"] = "quickstart"
+        }
+    },
     Input = new JsonObject
     {
+        ["id"] = "cust-001",
         ["name"] = "Ada"
     }
 });
@@ -400,11 +421,24 @@ mapping:
 adapter:
   method: POST
   baseUrl: ${secret.crm.baseUrl}
-  path: /customers
+  path: /customers/${input.id}
+  query:
+    source: ${metadata.source}
+    trace: ${context.correlationId}
   headers:
     Content-Type: application/json
-    Authorization: Bearer ${secret.crm.accessToken}
+    X-Correlation-Id: ${context.correlationId}
+  body:
+    externalId: ${input.id}
+    name: ${input.name}
+    source: ${metadata.source}
+    correlationId: ${context.correlationId}
+  auth:
+    mode: bearer
+    token: ${secret.crm.accessToken}
   expectedStatusCodes: [200, 201]
+  requestBodySizeLimitBytes: 4096
+  responseBodySizeLimitBytes: 4096
 
 execution:
   timeoutMs: 10000
@@ -472,7 +506,6 @@ dotnet run --project samples/Axolotl.Sample/Axolotl.Sample.csproj --configuratio
 - Circuit breaker settings are model-only in this prerelease slice; retry and timeout behavior are executable.
 - The built-in mapper and validator are pass-through defaults. Applications can replace them through `OperationExecutorOptions`.
 - YAML loading is included in the single package for now. A separate YAML package can be reconsidered before a stable release.
-- HTTP request payloads come from the execution input after mapping. Full body-template expansion is intentionally left for a later mapper implementation.
 
 ## Release
 

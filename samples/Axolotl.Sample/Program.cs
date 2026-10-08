@@ -23,15 +23,12 @@ internal static class Program
 
         services
             .AddAxolotlMesh()
-            .AddAxolotlHttpAdapter()
+            .AddAxolotlHttpAdapter(builder =>
+                builder.ConfigurePrimaryHttpMessageHandler<SampleHttpMessageHandler>())
             .AddSingleton<ISampleRunner, SampleRunner>()
             .AddSingleton<ISecretResolver, SampleSecretResolver>()
             .AddSingleton<ISampleHttpRequestRecorder, SampleHttpRequestRecorder>()
             .AddTransient<SampleHttpMessageHandler>();
-
-        services
-            .AddHttpClient(HttpAdapterConfiguration.AdapterKind)
-            .ConfigurePrimaryHttpMessageHandler<SampleHttpMessageHandler>();
 
         await using var serviceProvider = services.BuildServiceProvider(
             new ServiceProviderOptions
@@ -105,7 +102,11 @@ internal sealed class SampleRunner : ISampleRunner
             Operation = operation,
             Context = new OperationExecutionContext
             {
-                CorrelationId = "sample-correlation"
+                CorrelationId = "sample-correlation",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["source"] = "sample"
+                }
             },
             Input = new JsonObject
             {
@@ -116,8 +117,11 @@ internal sealed class SampleRunner : ISampleRunner
 
         Ensure(result.Status == OperationExecutionStatus.Succeeded, $"Execution failed with status {result.Status}.");
         Ensure(result.Output?["customerId"]?.GetValue<string>() == "crm-cust-001", "Unexpected customer id.");
-        Ensure(recorder.RequestUri?.ToString() == "https://crm.example/customers", "Unexpected request URI.");
+        Ensure(
+            recorder.RequestUri?.ToString() == "https://crm.example/customers/cust-001?source=sample&trace=sample-correlation",
+            "Unexpected request URI.");
         Ensure(recorder.AuthorizationHeader == "Bearer sample-token", "Authorization header was not resolved.");
+        Ensure(recorder.CorrelationHeader == "sample-correlation", "Correlation header was not templated.");
 
         var diagnosticText = string.Join(
             " ",
@@ -160,11 +164,17 @@ internal interface ISampleHttpRequestRecorder
     string? AuthorizationHeader { get; }
 
     /// <summary>
+    /// Gets the correlation header captured by the sample handler.
+    /// </summary>
+    string? CorrelationHeader { get; }
+
+    /// <summary>
     /// Captures request details.
     /// </summary>
     /// <param name="requestUri">The request URI.</param>
     /// <param name="authorizationHeader">The authorization header.</param>
-    void Capture(Uri? requestUri, string? authorizationHeader);
+    /// <param name="correlationHeader">The correlation header.</param>
+    void Capture(Uri? requestUri, string? authorizationHeader, string? correlationHeader);
 }
 
 /// <summary>
@@ -179,10 +189,14 @@ internal sealed class SampleHttpRequestRecorder : ISampleHttpRequestRecorder
     public string? AuthorizationHeader { get; private set; }
 
     /// <inheritdoc />
-    public void Capture(Uri? requestUri, string? authorizationHeader)
+    public string? CorrelationHeader { get; private set; }
+
+    /// <inheritdoc />
+    public void Capture(Uri? requestUri, string? authorizationHeader, string? correlationHeader)
     {
         RequestUri = requestUri;
         AuthorizationHeader = authorizationHeader;
+        CorrelationHeader = correlationHeader;
     }
 }
 
@@ -228,13 +242,20 @@ internal sealed class SampleHttpMessageHandler : HttpMessageHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
-        recorder.Capture(request.RequestUri, request.Headers.Authorization?.ToString());
+        recorder.Capture(
+            request.RequestUri,
+            request.Headers.Authorization?.ToString(),
+            request.Headers.TryGetValues("X-Correlation-Id", out var correlationHeaders)
+                ? correlationHeaders.SingleOrDefault()
+                : null);
 
         var body = request.Content is null
             ? string.Empty
             : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         Ensure(body.Contains("Ada Lovelace", StringComparison.Ordinal), "Request body did not include the sample input.");
+        Ensure(body.Contains("cust-001", StringComparison.Ordinal), "Request body did not include the sample id.");
+        Ensure(body.Contains("sample-correlation", StringComparison.Ordinal), "Request body did not include the sample context.");
 
         return new HttpResponseMessage(HttpStatusCode.Created)
         {
