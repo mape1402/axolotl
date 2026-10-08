@@ -2,6 +2,8 @@
 
 This roadmap keeps Axolotl.Mesh scoped as a .NET library. The goal is to move faster by slicing work into small, testable iterations that can be reviewed independently.
 
+Status: implemented on the `docs/library-first-iteration-0` branch.
+
 ## Standing Rules
 
 - Axolotl.Mesh remains a library package.
@@ -16,6 +18,8 @@ This roadmap keeps Axolotl.Mesh scoped as a .NET library. The goal is to move fa
 ## Iteration 1: In-Process Execution Abstractions
 
 Goal: define the smallest execution surface that can invoke an adapter from a compiled operation and return a normalized result.
+
+Status: implemented.
 
 Deliverables:
 
@@ -35,6 +39,8 @@ Acceptance criteria:
 ## Iteration 2: HTTP Adapter Execution
 
 Goal: implement the first real adapter while keeping HTTP isolated from the core operation model.
+
+Status: implemented.
 
 Deliverables:
 
@@ -58,6 +64,10 @@ Acceptance criteria:
 
 Goal: make YAML a supported authoring input without forcing YAML dependencies into unrelated consumers.
 
+Decision: keep YAML loading in the single `Axolotl.Mesh` package for the prerelease slice. This avoids adding another project while the public contract is still forming. Revisit a separate YAML package before a stable release if dependency isolation becomes more valuable than single-package simplicity.
+
+Status: implemented.
+
 Deliverables:
 
 - YAML loader API for operation versions.
@@ -76,6 +86,8 @@ Acceptance criteria:
 ## Iteration 4: Mapping And Validation Extension Points
 
 Goal: add library-owned extension points for validation and payload transformation without choosing a mapping engine yet.
+
+Status: implemented.
 
 Deliverables:
 
@@ -98,6 +110,10 @@ Acceptance criteria:
 
 Goal: make failures predictable and safe before expanding adapter coverage.
 
+Status: implemented.
+
+Decision: circuit breaker settings remain model-only in this slice. Retry and timeout behavior are executable now; circuit state management can be added later without changing the model.
+
 Deliverables:
 
 - Retry policy execution for retryable adapter failures.
@@ -117,6 +133,8 @@ Acceptance criteria:
 ## Iteration 6: Package Readiness
 
 Goal: prepare the first usable prerelease package.
+
+Status: implemented.
 
 Deliverables:
 

@@ -10,6 +10,16 @@ input -> validate -> transform -> execute adapter -> validate -> transform -> ou
 
 HTTP is the first adapter, but the library shape should not be tied to HTTP. The contract is the product; protocols are adapters.
 
+## Package
+
+The repository currently builds one package:
+
+```text
+Axolotl.Mesh
+```
+
+The package targets `net8.0`, `net9.0`, and `net10.0`. XML documentation files are generated for every target framework and are included in the NuGet package.
+
 ## Scope
 
 Axolotl.Mesh is a library. It should provide primitives that can be used inside services, workers, APIs, tests, and other Elysium components.
@@ -215,6 +225,19 @@ Pipeline extension points:
 - On failure.
 - On retry.
 
+The default executor now exposes the first in-process execution path through:
+
+- `IOperationExecutor`
+- `DefaultOperationExecutor`
+- `IOperationAdapterResolver`
+- `OperationAdapterRegistry`
+- `IOperationPayloadMapper`
+- `IOperationPayloadValidator`
+- `IRedactionService`
+- `IRetryDelayStrategy`
+
+The default mapper and validator are pass-through implementations, so applications can start with the built-in path and add stricter behavior only where needed.
+
 ## Security And Secrets
 
 Secret references should use explicit expressions:
@@ -288,7 +311,7 @@ Acceptance criteria:
 
 ## Recommended First Slice
 
-Build the smallest useful path:
+The first executable slice is now implemented:
 
 1. Define a YAML operation.
 2. Load it into C# models.
@@ -302,6 +325,79 @@ Sample scenario:
 
 ```text
 Input customer payload -> transform -> POST /customers -> transform response -> output customer id
+```
+
+## Quickstart
+
+Create and execute an HTTP operation in-process:
+
+```csharp
+using System.Text.Json.Nodes;
+using Axolotl.Mesh;
+using Axolotl.Mesh.Http;
+
+var version = new OperationVersion
+{
+    OperationKey = "customers.create",
+    Version = "1.0.0",
+    Kind = "http",
+    AdapterConfiguration = new HttpAdapterConfiguration
+    {
+        Method = "POST",
+        BaseUrl = "${secret.crm.baseUrl}",
+        Path = "/customers",
+        Headers = new Dictionary<string, string>
+        {
+            ["Authorization"] = "Bearer ${secret.crm.accessToken}",
+            ["Content-Type"] = "application/json"
+        },
+        ExpectedStatusCodes = [200, 201]
+    }.ToAdapterConfiguration(),
+    RedactionPolicy = new RedactionPolicy
+    {
+        Headers = ["Authorization"],
+        BodyPaths = ["$.token"]
+    }
+};
+
+var compiled = new DefaultOperationCompiler().Compile(version).Operation!;
+
+var executor = new DefaultOperationExecutor(new OperationExecutorOptions
+{
+    AdapterResolver = new OperationAdapterRegistry(
+    [
+        new HttpOperationAdapter(new HttpClient())
+    ]),
+    SecretResolver = new DictionarySecretResolver(new Dictionary<string, string>
+    {
+        ["${secret.crm.baseUrl}"] = "https://crm.example",
+        ["${secret.crm.accessToken}"] = "token"
+    })
+});
+
+var result = await executor.ExecuteAsync(new OperationExecutionRequest
+{
+    Operation = compiled,
+    Input = new JsonObject
+    {
+        ["name"] = "Ada"
+    }
+});
+```
+
+Load the same kind of operation from YAML:
+
+```csharp
+using Axolotl.Mesh;
+using Axolotl.Mesh.Yaml;
+
+var yaml = File.ReadAllText("customers.create.yaml");
+var loaded = new OperationYamlLoader().Load(yaml);
+
+if (loaded.Succeeded)
+{
+    var compiled = new DefaultOperationCompiler().Compile(loaded.OperationVersion!).Operation!;
+}
 ```
 
 ## YAML Draft
@@ -375,7 +471,7 @@ docs/
     customers.create.yaml
 ```
 
-The project builds a single package, `Axolotl.Mesh`, from the existing `src/Axolotl` project. The current code defines contracts and compilation behavior only; it does not execute HTTP calls yet.
+The project builds a single package, `Axolotl.Mesh`, from the existing `src/Axolotl` project. The current code includes contract models, deterministic compilation, in-process execution, HTTP adapter execution, YAML loading, mapping and validation extension points, retry policy execution, and redacted diagnostics.
 
 ## Build
 
@@ -383,7 +479,15 @@ The project builds a single package, `Axolotl.Mesh`, from the existing `src/Axol
 dotnet restore Axolotl.sln
 dotnet build Axolotl.sln --configuration Release
 dotnet test Axolotl.sln --configuration Release
+dotnet pack Axolotl.sln --configuration Release --output ./nupkgs
 ```
+
+## Current Limitations
+
+- Circuit breaker settings are model-only in this prerelease slice; retry and timeout behavior are executable.
+- The built-in mapper and validator are pass-through defaults. Applications can replace them through `OperationExecutorOptions`.
+- YAML loading is included in the single package for now. A separate YAML package can be reconsidered before a stable release.
+- HTTP request payloads come from the execution input after mapping. Full body-template expansion is intentionally left for a later mapper implementation.
 
 ## Release
 

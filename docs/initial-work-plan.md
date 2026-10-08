@@ -2,7 +2,7 @@
 
 This plan keeps Axolotl.Mesh scoped as a .NET library. The first goal is to define a stable contract surface before implementing any adapter behavior.
 
-Status: Iteration 0 is implemented as the initial contract spike. The next slice should add actual HTTP execution while preserving this library-first boundary.
+Status: Iteration 0 and the accelerated execution roadmap are implemented. The library now includes in-process execution, HTTP adapter execution, YAML loading, extension points, retry behavior, redaction, and package readiness documentation.
 
 ## Principles
 
