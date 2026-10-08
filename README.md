@@ -238,6 +238,11 @@ The default executor now exposes the first in-process execution path through:
 
 The default mapper and validator are pass-through implementations, so applications can start with the built-in path and add stricter behavior only where needed.
 
+Applications should consume these services through interfaces. `Axolotl.Mesh` includes dependency injection helpers so concrete implementations stay in the composition root:
+
+- `AddAxolotlMesh()`
+- `AddAxolotlHttpAdapter()`
+
 ## Security And Secrets
 
 Secret references should use explicit expressions:
@@ -329,51 +334,33 @@ Input customer payload -> transform -> POST /customers -> transform response -> 
 
 ## Quickstart
 
-Create and execute an HTTP operation in-process:
+Create and execute an HTTP operation in-process through dependency injection:
 
 ```csharp
 using System.Text.Json.Nodes;
 using Axolotl.Mesh;
+using Axolotl.Mesh.DependencyInjection;
 using Axolotl.Mesh.Http;
+using Axolotl.Mesh.Yaml;
+using Microsoft.Extensions.DependencyInjection;
 
-var version = new OperationVersion
-{
-    OperationKey = "customers.create",
-    Version = "1.0.0",
-    Kind = "http",
-    AdapterConfiguration = new HttpAdapterConfiguration
-    {
-        Method = "POST",
-        BaseUrl = "${secret.crm.baseUrl}",
-        Path = "/customers",
-        Headers = new Dictionary<string, string>
-        {
-            ["Authorization"] = "Bearer ${secret.crm.accessToken}",
-            ["Content-Type"] = "application/json"
-        },
-        ExpectedStatusCodes = [200, 201]
-    }.ToAdapterConfiguration(),
-    RedactionPolicy = new RedactionPolicy
-    {
-        Headers = ["Authorization"],
-        BodyPaths = ["$.token"]
-    }
-};
+IServiceCollection services = new ServiceCollection();
 
-var compiled = new DefaultOperationCompiler().Compile(version).Operation!;
+services
+    .AddAxolotlMesh()
+    .AddAxolotlHttpAdapter()
+    .AddSingleton<ISecretResolver, MySecretResolver>();
 
-var executor = new DefaultOperationExecutor(new OperationExecutorOptions
-{
-    AdapterResolver = new OperationAdapterRegistry(
-    [
-        new HttpOperationAdapter(new HttpClient())
-    ]),
-    SecretResolver = new DictionarySecretResolver(new Dictionary<string, string>
-    {
-        ["${secret.crm.baseUrl}"] = "https://crm.example",
-        ["${secret.crm.accessToken}"] = "token"
-    })
-});
+services.AddHttpClient(HttpAdapterConfiguration.AdapterKind);
+
+using var serviceProvider = services.BuildServiceProvider();
+
+IOperationYamlLoader yamlLoader = serviceProvider.GetRequiredService<IOperationYamlLoader>();
+IOperationCompiler compiler = serviceProvider.GetRequiredService<IOperationCompiler>();
+IOperationExecutor executor = serviceProvider.GetRequiredService<IOperationExecutor>();
+
+var loaded = yamlLoader.Load(File.ReadAllText("customers.create.yaml"));
+var compiled = compiler.Compile(loaded.OperationVersion!).Operation!;
 
 var result = await executor.ExecuteAsync(new OperationExecutionRequest
 {
@@ -385,20 +372,8 @@ var result = await executor.ExecuteAsync(new OperationExecutionRequest
 });
 ```
 
-Load the same kind of operation from YAML:
+`MySecretResolver` is application code that implements `ISecretResolver`. The runnable sample shows a complete implementation with constructor-injected services.
 
-```csharp
-using Axolotl.Mesh;
-using Axolotl.Mesh.Yaml;
-
-var yaml = File.ReadAllText("customers.create.yaml");
-var loaded = new OperationYamlLoader().Load(yaml);
-
-if (loaded.Succeeded)
-{
-    var compiled = new DefaultOperationCompiler().Compile(loaded.OperationVersion!).Operation!;
-}
-```
 
 ## YAML Draft
 
@@ -486,7 +461,7 @@ dotnet pack Axolotl.sln --configuration Release --output ./nupkgs
 
 The repository includes a runnable sample at `samples/Axolotl.Sample`.
 
-The sample loads `docs/samples/customers.create.yaml`, compiles it, executes it through the HTTP adapter with a local deterministic handler, validates the normalized output, and verifies that secret values are redacted from diagnostics.
+The sample loads `docs/samples/customers.create.yaml`, compiles it, executes it through the HTTP adapter with a local deterministic handler, validates the normalized output, and verifies that secret values are redacted from diagnostics. It uses dependency injection from startup and consumes Axolotl.Mesh through interfaces.
 
 ```bash
 dotnet run --project samples/Axolotl.Sample/Axolotl.Sample.csproj --configuration Release --framework net8.0

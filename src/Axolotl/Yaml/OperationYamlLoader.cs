@@ -10,7 +10,7 @@ namespace Axolotl.Mesh.Yaml;
 /// <summary>
 /// Loads operation versions from the supported YAML authoring format.
 /// </summary>
-public sealed class OperationYamlLoader
+public sealed class OperationYamlLoader : IOperationYamlLoader
 {
     private static readonly IDeserializer Deserializer = new DeserializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)

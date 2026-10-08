@@ -1,8 +1,10 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Axolotl.Mesh;
+using Axolotl.Mesh.DependencyInjection;
 using Axolotl.Mesh.Http;
 using Axolotl.Mesh.Yaml;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Axolotl.Tests;
@@ -13,6 +15,28 @@ namespace Axolotl.Tests;
 [TestClass]
 public sealed class ExecutionRoadmapTests
 {
+    /// <summary>
+    /// Verifies that core services can be resolved through dependency injection interfaces.
+    /// </summary>
+    [TestMethod]
+    public void DependencyInjectionRegistersCoreInterfaces()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddAxolotlMesh();
+
+        using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationCompiler>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationYamlLoader>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationExecutor>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationAdapterResolver>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<ISecretResolver>());
+    }
+
     /// <summary>
     /// Verifies that the default executor invokes a registered adapter in-process.
     /// </summary>

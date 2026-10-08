@@ -21,6 +21,7 @@ All notable changes to Axolotl will be documented in this file.
 - Added retry execution, retry exhaustion handling, redaction services, and HTTP diagnostics.
 - Added package readiness documentation and quickstart examples.
 - Added a runnable `Axolotl.Sample` console project that verifies YAML loading, compilation, HTTP execution, normalized output, and diagnostic redaction.
+- Added dependency injection registration helpers for core Axolotl.Mesh services and the HTTP adapter.
 
 ### Changed
 
