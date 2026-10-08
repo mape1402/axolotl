@@ -12,6 +12,7 @@ All notable changes to Axolotl will be documented in this file.
 - Added deterministic operation compilation with checksum, required capability collection, and secret reference collection.
 - Added the initial HTTP adapter configuration draft.
 - Added a `customers.create` YAML sample and contract tests for the Iteration 0 acceptance criteria.
+- Added XML documentation generation and summaries for the public contract surface.
 - Added an initial library-first work plan for the Axolotl.Mesh contract spike.
 
 ### Changed

@@ -6,9 +6,15 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Axolotl.Tests;
 
+/// <summary>
+/// Verifies the Iteration 0 contract surface.
+/// </summary>
 [TestClass]
 public sealed class OperationContractTests
 {
+    /// <summary>
+    /// Verifies that an operation version can compile into an immutable operation.
+    /// </summary>
     [TestMethod]
     public void OperationVersionCanCompileIntoImmutableOperation()
     {
@@ -29,6 +35,9 @@ public sealed class OperationContractTests
         CollectionAssert.AreEqual(new[] { "$.password", "$.token" }, result.Operation.RedactionPolicy.BodyPaths);
     }
 
+    /// <summary>
+    /// Verifies that operation compilation produces a deterministic checksum.
+    /// </summary>
     [TestMethod]
     public void CompilationChecksumIsDeterministic()
     {
@@ -41,6 +50,9 @@ public sealed class OperationContractTests
         Assert.AreEqual(first.Checksum, second.Checksum);
     }
 
+    /// <summary>
+    /// Verifies supported secret reference expression parsing.
+    /// </summary>
     [TestMethod]
     public void SecretReferencesParseSupportedExpressions()
     {
@@ -63,6 +75,9 @@ public sealed class OperationContractTests
         Assert.AreEqual("${secret.crm.accessToken}", embedded[0].Expression);
     }
 
+    /// <summary>
+    /// Verifies that core models can serialize without external infrastructure.
+    /// </summary>
     [TestMethod]
     public void ModelsSerializeWithoutInfrastructure()
     {
@@ -82,6 +97,9 @@ public sealed class OperationContractTests
         Assert.IsTrue(json.Contains("crm", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Verifies that HTTP configuration remains isolated inside adapter configuration.
+    /// </summary>
     [TestMethod]
     public void HttpConfigurationRemainsAdapterSpecific()
     {
@@ -95,6 +113,9 @@ public sealed class OperationContractTests
         Assert.AreEqual("/customers", adapter.Settings["path"]?.GetValue<string>());
     }
 
+    /// <summary>
+    /// Verifies that the YAML sample contains the expected contract fields.
+    /// </summary>
     [TestMethod]
     public void YamlSampleContainsExpectedContractShape()
     {
@@ -108,6 +129,9 @@ public sealed class OperationContractTests
         Assert.IsTrue(sample.Contains("$.password", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Verifies that the initial error taxonomy exposes stable codes.
+    /// </summary>
     [TestMethod]
     public void ErrorTaxonomyExposesStableCodes()
     {
