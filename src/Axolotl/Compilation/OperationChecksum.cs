@@ -4,8 +4,17 @@ using System.Text.Json.Nodes;
 
 namespace Axolotl.Mesh;
 
+/// <summary>
+/// Computes deterministic checksums for operation contract objects.
+/// </summary>
 public static class OperationChecksum
 {
+    /// <summary>
+    /// Computes a SHA-256 checksum over a canonical JSON representation of a value.
+    /// </summary>
+    /// <typeparam name="T">The value type.</typeparam>
+    /// <param name="value">The value to checksum.</param>
+    /// <returns>A checksum string prefixed with <c>sha256:</c>.</returns>
     public static string Compute<T>(T value)
     {
         var node = JsonSerializer.SerializeToNode(value, AxolotlJson.Options) ?? new JsonObject();

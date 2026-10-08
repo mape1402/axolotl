@@ -3,8 +3,12 @@ using System.Text.Json.Nodes;
 
 namespace Axolotl.Mesh;
 
+/// <summary>
+/// Default implementation of <see cref="IOperationCompiler"/>.
+/// </summary>
 public sealed class DefaultOperationCompiler : IOperationCompiler
 {
+    /// <inheritdoc />
     public OperationCompileResult Compile(OperationVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
