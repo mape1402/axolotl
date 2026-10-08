@@ -14,11 +14,18 @@ All notable changes to Axolotl will be documented in this file.
 - Added a `customers.create` YAML sample and contract tests for the Iteration 0 acceptance criteria.
 - Added XML documentation generation and summaries for the public contract surface.
 - Added an initial library-first work plan for the Axolotl.Mesh contract spike.
+- Added in-process execution through `IOperationExecutor`, `DefaultOperationExecutor`, adapter resolution, and normalized execution results.
+- Added mapping and validation extension points with pass-through defaults.
+- Added HTTP operation execution through `HttpOperationAdapter`.
+- Added YAML loading through `OperationYamlLoader`.
+- Added retry execution, retry exhaustion handling, redaction services, and HTTP diagnostics.
+- Added package readiness documentation and quickstart examples.
 
 ### Changed
 
 - Changed the package identity to `Axolotl.Mesh` while keeping the existing single project structure.
 - Refocused the README on Axolotl.Mesh as a .NET library instead of a platform surface.
+- Changed XML documentation coverage from convention to enforced build rule for public APIs.
 
 ## [v0.1.0] - 2026-10-07
 
