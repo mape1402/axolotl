@@ -134,3 +134,7 @@ YAML definition -> C# model -> compiled operation -> HTTP adapter -> normalized 
 ```
 
 This slice should stay in-process and library-owned. Applications decide where and when to call it.
+
+## Next Roadmap
+
+The accelerated multi-iteration plan lives in [iteration-roadmap.md](iteration-roadmap.md). It breaks the post-Iteration 0 work into small library-only increments for execution abstractions, HTTP adapter behavior, YAML loading, mapping and validation extension points, diagnostics hardening, and package readiness.
