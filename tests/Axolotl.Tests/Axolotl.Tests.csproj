@@ -18,6 +18,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Axolotl\Axolotl.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Configuration\Axolotl.Configuration.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Http\Axolotl.Http.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Soap\Axolotl.Soap.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Yaml\Axolotl.Yaml.csproj" />
   </ItemGroup>
 
   <ItemGroup>

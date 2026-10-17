@@ -12,7 +12,8 @@ Status: implemented on the `docs/library-first-iteration-0` branch.
 - The package must generate XML documentation files for every target framework.
 - Each iteration must include focused tests for the behavior it introduces.
 - Secret values must never be stored in definitions, compiled operations, diagnostics, or test fixtures.
-- Adapter-specific behavior must stay behind adapter contracts and configuration types.
+- The core package must not reference YAML, configuration, protocols, transports, or concrete adapter packages.
+- Adapter-specific behavior must stay behind adapter contracts and configuration types in separate modules.
 - Public APIs should be conservative until the first package contract is ready to stabilize.
 
 ## Iteration 1: In-Process Execution Abstractions
@@ -23,7 +24,7 @@ Status: implemented.
 
 Deliverables:
 
-- `IOperationExecutor` contract.
+- `IAxolotlExecutor` contract.
 - Operation execution request model that carries a compiled operation, input payload, and context.
 - Default executor skeleton that validates adapter kind, creates an adapter request, invokes the adapter, and maps adapter output into `OperationExecutionResult`.
 - Adapter registry abstraction or resolver function for locating adapters by kind.
@@ -60,20 +61,20 @@ Acceptance criteria:
 - Timeouts produce `Timeout`.
 - Secret values do not appear in operation models, compiled operations, results, or diagnostics.
 
-## Iteration 3: YAML Loading Package Slice
+## Iteration 3: YAML Definition Source Module
 
-Goal: make YAML a supported authoring input without forcing YAML dependencies into unrelated consumers.
+Goal: make YAML a supported authoring input without forcing YAML dependencies or adapter schemas into unrelated consumers.
 
-Decision: keep YAML loading in the single `Axolotl.Mesh` package for the prerelease slice. This avoids adding another project while the public contract is still forming. Revisit a separate YAML package before a stable release if dependency isolation becomes more valuable than single-package simplicity.
+Decision: YAML lives in `Axolotl.Mesh.Yaml`. It retains `kind` and the raw `adapter` object as neutral configuration; it does not switch on or validate concrete adapter kinds.
 
 Status: implemented.
 
 Deliverables:
 
-- YAML loader API for operation versions.
+- `Axolotl.Mesh.Yaml` package with the YAML loader API for operation versions.
 - Mapping from `docs/samples/customers.create.yaml` into existing C# models.
-- Validation errors for missing required fields and unsupported adapter kind.
-- Optional package boundary decision: keep YAML in the core package for now or move it to a future `Axolotl.Mesh.Yaml` package before release.
+- Validation errors for malformed documents and missing universal fields.
+- Adapter-neutral preservation of arbitrary adapter configuration.
 - Tests for valid sample loading and invalid YAML diagnostics.
 
 Acceptance criteria:
@@ -81,7 +82,7 @@ Acceptance criteria:
 - The sample YAML loads into `OperationVersion`.
 - Loaded YAML compiles into `CompiledOperation`.
 - YAML parsing errors are structured and testable.
-- The dependency choice is documented before public release.
+- YAML can load an adapter kind that is not known to the YAML module.
 
 ## Iteration 4: Mapping And Validation Extension Points
 
@@ -153,6 +154,49 @@ Acceptance criteria:
 - The README shows one complete in-process example.
 - The package is usable without any external infrastructure.
 - Remaining known limitations are documented.
+
+## Iteration 7: SOAP Adapter Capability
+
+Goal: add a second adapter capability so operation execution is not shaped only around HTTP REST calls.
+
+Status: implemented.
+
+Deliverables:
+
+- `SoapAdapterConfiguration` and `SoapOperationAdapter`.
+- SOAP 1.1 and SOAP 1.2 request construction through the existing adapter contract.
+- SOAP operation definitions that the YAML module preserves and the SOAP adapter interprets: endpoint, action, namespaces, envelope templates, auth, expected status codes, and body size limits.
+- Builder registration through `AddAxolotl().UseSoap(...)`.
+- Tests for envelope rendering, SOAP 1.1 headers, SOAP 1.2 content type, fault handling, YAML loading, validation, and dependency injection.
+- API sample endpoint that executes a SOAP definition-first operation.
+
+Acceptance criteria:
+
+- SOAP execution uses the same executor and operation provider path as other operation kinds.
+- SOAP-specific details stay inside the SOAP adapter configuration and implementation.
+- The response is returned as raw XML for this slice; XML mapping can be introduced later through extension points.
+- Public SOAP APIs have XML summaries and are emitted in XML docs.
+
+## Iteration 8: Microkernel Module Boundaries
+
+Goal: enforce Axolotl.Mesh as the core engine and keep all optional capabilities outside it.
+
+Status: implemented.
+
+Deliverables:
+
+- `Axolotl.Mesh` contains only engine contracts, execution, request discovery, templating, and extension points.
+- `Axolotl.Mesh.Configuration`, `Axolotl.Mesh.Yaml`, `Axolotl.Mesh.Http`, and `Axolotl.Mesh.Soap` are independently packable modules.
+- Builder chaining composes modules through `AddAxolotl().UseRequests(...).UseConfiguration(...).UseYamlOperations(...).UseHttp().UseSoap()`.
+- Adapter registration and template rendering dependencies are injected rather than reached through module-specific static paths.
+- Focused test projects cover the core and each optional module, with the existing suite retained for cross-module integration behavior.
+
+Acceptance criteria:
+
+- The core project has no references to configuration, YAML, HTTP, SOAP, or concrete adapter packages.
+- Each adapter module references the core only, never another adapter module.
+- YAML remains neutral when presented with a new adapter kind.
+- Build, tests, package generation, and both runnable samples succeed.
 
 ## Faster Work Strategy
 

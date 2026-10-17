@@ -1,0 +1,23 @@
+key: customers.lookup
+version: 1.0.0
+kind: soap
+name: Lookup customer through SOAP
+
+adapter:
+  version: "1.1"
+  endpoint: ${config:ExternalApis:SoapCrm:Endpoint}
+  action: urn:axolotl:sample:LookupCustomer
+  namespaces:
+    sample: urn:axolotl:sample
+  auth:
+    mode: Bearer
+    token: ${config:ExternalApis:SoapCrm:AccessToken}
+  envelope:
+    body:
+      "sample:LookupCustomer":
+        "sample:CustomerId": "${input.customerId}"
+  expectedStatusCodes: [200]
+
+redaction:
+  headers:
+    - Authorization

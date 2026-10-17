@@ -1,20 +1,18 @@
-using Axolotl.Mesh.Http;
-using Axolotl.Mesh.Yaml;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Axolotl.Mesh.DependencyInjection;
 
 /// <summary>
-/// Provides dependency injection registration helpers for Axolotl.Mesh.
+/// Provides dependency injection registration helpers for the Axolotl kernel.
 /// </summary>
 public static class AxolotlServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the core Axolotl services and returns the Axolotl builder.
+    /// Registers the core Axolotl engine and returns the composition builder.
     /// </summary>
     /// <param name="services">The service collection.</param>
-    /// <returns>The Axolotl builder used to attach capabilities.</returns>
+    /// <returns>The builder used to attach Axolotl modules.</returns>
     public static IAxolotlBuilder AddAxolotl(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -25,76 +23,38 @@ public static class AxolotlServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers the built-in HTTP operation adapter.
+    /// Configures assemblies scanned for code-first request bindings.
     /// </summary>
     /// <param name="builder">The Axolotl builder.</param>
-    /// <returns>The same Axolotl builder for chaining.</returns>
-    public static IAxolotlBuilder UseHttp(this IAxolotlBuilder builder)
-    {
-        return UseHttp(builder, configureHttp: null);
-    }
-
-    /// <summary>
-    /// Registers the built-in HTTP operation adapter.
-    /// </summary>
-    /// <param name="builder">The Axolotl builder.</param>
-    /// <param name="configureHttp">The optional HTTP transport configuration callback.</param>
-    /// <returns>The same Axolotl builder for chaining.</returns>
-    public static IAxolotlBuilder UseHttp(
+    /// <param name="configureRequests">The request binding configuration callback.</param>
+    /// <returns>The same builder for chaining.</returns>
+    public static IAxolotlBuilder UseRequests(
         this IAxolotlBuilder builder,
-        Action<IAxolotlHttpBuilder>? configureHttp)
+        Action<IAxolotlRequestsBuilder> configureRequests)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(configureRequests);
 
-        var httpClientBuilder = builder.Services.AddHttpClient<IAxolotlOperationAdapter, HttpOperationAdapter>(
-            HttpAdapterConfiguration.AdapterKind);
-        configureHttp?.Invoke(new AxolotlHttpBuilder(httpClientBuilder));
+        configureRequests(new AxolotlRequestsBuilder(GetOrAddRequestRegistryOptions(builder.Services)));
 
         return builder;
     }
 
     /// <summary>
-    /// Configures operation sources used by <see cref="IOperationProvider"/>.
+    /// Replaces the operation provider used by the Axolotl engine.
     /// </summary>
+    /// <typeparam name="TProvider">The operation provider implementation.</typeparam>
     /// <param name="builder">The Axolotl builder.</param>
-    /// <param name="configureOperations">The operation source configuration callback.</param>
-    /// <returns>The same Axolotl builder for chaining.</returns>
-    public static IAxolotlBuilder UseOperations(
-        this IAxolotlBuilder builder,
-        Action<IAxolotlOperationsBuilder> configureOperations)
-    {
-        ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(configureOperations);
-
-        var options = GetOrAddOperationProviderOptions(builder.Services);
-        configureOperations(new AxolotlOperationsBuilder(options));
-
-        return builder;
-    }
-
-    /// <summary>
-    /// Configures ButterMorph-backed mapping and validation bridge implementations.
-    /// </summary>
-    /// <param name="builder">The Axolotl builder.</param>
-    /// <returns>The same Axolotl builder for chaining.</returns>
-    public static IAxolotlBuilder UseButterMorph(this IAxolotlBuilder builder)
-    {
-        return UseButterMorph(builder, configureButterMorph: null);
-    }
-
-    /// <summary>
-    /// Configures ButterMorph-backed mapping and validation bridge implementations.
-    /// </summary>
-    /// <param name="builder">The Axolotl builder.</param>
-    /// <param name="configureButterMorph">The optional ButterMorph bridge configuration callback.</param>
-    /// <returns>The same Axolotl builder for chaining.</returns>
-    public static IAxolotlBuilder UseButterMorph(
-        this IAxolotlBuilder builder,
-        Action<IAxolotlButterMorphBuilder>? configureButterMorph)
+    /// <returns>The same builder for chaining.</returns>
+    public static IAxolotlBuilder UseOperationProvider<TProvider>(this IAxolotlBuilder builder)
+        where TProvider : class, IOperationProvider
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        configureButterMorph?.Invoke(new AxolotlButterMorphBuilder(builder.Services));
+        builder.Services.RemoveAll<IOperationProvider>();
+        builder.Services.AddSingleton<TProvider>();
+        builder.Services.AddSingleton<IOperationProvider>(serviceProvider =>
+            serviceProvider.GetRequiredService<TProvider>());
 
         return builder;
     }
@@ -102,26 +62,35 @@ public static class AxolotlServiceCollectionExtensions
     private static void RegisterCoreServices(IServiceCollection services)
     {
         services.TryAddSingleton<IOperationCompiler, DefaultOperationCompiler>();
-        services.TryAddSingleton<IOperationYamlLoader, OperationYamlLoader>();
-        services.TryAddSingleton<ISecretResolver>(serviceProvider =>
-            new DefaultSecretResolver(serviceProvider.GetService<Microsoft.Extensions.Configuration.IConfiguration>()));
+        services.TryAddSingleton<ISecretResolver>(EmptySecretResolver.Instance);
+        services.TryAddSingleton<IOperationPayloadSerializer, DefaultOperationPayloadSerializer>();
         services.TryAddSingleton<IOperationPayloadMapper, PassThroughOperationPayloadMapper>();
         services.TryAddSingleton<IOperationPayloadValidator, PassThroughOperationPayloadValidator>();
+        services.TryAddSingleton<IOperationTemplateRenderer, DefaultOperationTemplateRenderer>();
         services.TryAddSingleton<IRedactionService, DefaultRedactionService>();
         services.TryAddSingleton<IRetryDelayStrategy, DefaultRetryDelayStrategy>();
         services.TryAddSingleton<IOperationAdapterResolver, OperationAdapterRegistry>();
-        GetOrAddOperationProviderOptions(services);
-        services.TryAddSingleton<IOperationProvider, YamlOperationProvider>();
+        services.TryAddSingleton<IOperationProvider>(EmptyOperationProvider.Instance);
+
+        GetOrAddRequestRegistryOptions(services);
+        services.TryAddSingleton<IAxolotlRequestRegistry>(serviceProvider =>
+        {
+            var options = serviceProvider.GetRequiredService<AxolotlRequestRegistryOptions>();
+            return options.Assemblies.Count == 0
+                ? AxolotlRequestRegistry.Empty
+                : new AxolotlRequestRegistry(options.Assemblies);
+        });
+
         services.TryAddSingleton(CreateOperationExecutorOptions);
-        services.TryAddSingleton<IOperationExecutor, DefaultOperationExecutor>();
+        services.TryAddSingleton<IAxolotlExecutor, DefaultOperationExecutor>();
     }
 
-    private static OperationProviderOptions GetOrAddOperationProviderOptions(IServiceCollection services)
+    private static AxolotlRequestRegistryOptions GetOrAddRequestRegistryOptions(IServiceCollection services)
     {
         var options = services
-            .Where(service => service.ServiceType == typeof(OperationProviderOptions) &&
-                service.ImplementationInstance is OperationProviderOptions)
-            .Select(service => (OperationProviderOptions)service.ImplementationInstance!)
+            .Where(service => service.ServiceType == typeof(AxolotlRequestRegistryOptions) &&
+                service.ImplementationInstance is AxolotlRequestRegistryOptions)
+            .Select(service => (AxolotlRequestRegistryOptions)service.ImplementationInstance!)
             .LastOrDefault();
 
         if (options is not null)
@@ -129,7 +98,7 @@ public static class AxolotlServiceCollectionExtensions
             return options;
         }
 
-        options = new OperationProviderOptions();
+        options = new AxolotlRequestRegistryOptions();
         services.AddSingleton(options);
 
         return options;
@@ -139,7 +108,10 @@ public static class AxolotlServiceCollectionExtensions
     {
         return new OperationExecutorOptions
         {
+            OperationProvider = serviceProvider.GetRequiredService<IOperationProvider>(),
+            RequestRegistry = serviceProvider.GetRequiredService<IAxolotlRequestRegistry>(),
             AdapterResolver = serviceProvider.GetRequiredService<IOperationAdapterResolver>(),
+            PayloadSerializer = serviceProvider.GetRequiredService<IOperationPayloadSerializer>(),
             SecretResolver = serviceProvider.GetRequiredService<ISecretResolver>(),
             Mapper = serviceProvider.GetRequiredService<IOperationPayloadMapper>(),
             Validator = serviceProvider.GetRequiredService<IOperationPayloadValidator>(),

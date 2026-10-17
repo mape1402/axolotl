@@ -3,18 +3,6 @@ version: 1.0.0
 kind: http
 name: Create order
 
-input:
-  schema: orders.create.input.v1
-  validation: orders.create.input-validation.v1
-
-output:
-  schema: orders.create.output.v1
-  validation: orders.create.output-validation.v1
-
-mapping:
-  request: orders.create.request-map.v1
-  response: orders.create.response-map.v1
-
 adapter:
   method: POST
   baseUrl: ${config:ExternalApis:Crm:BaseUrl}
@@ -26,7 +14,6 @@ adapter:
     orderId: ${input.orderId}
     customerId: ${input.customerId}
     total: ${input.total}
-    requestedBy: ${metadata.requestedBy}
   auth:
     mode: bearer
     token: ${config:ExternalApis:Crm:AccessToken}

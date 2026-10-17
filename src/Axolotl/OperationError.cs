@@ -94,5 +94,10 @@ public enum OperationErrorCode
     /// <summary>
     /// A required capability is missing.
     /// </summary>
-    CapabilityMissing
+    CapabilityMissing,
+
+    /// <summary>
+    /// The requested operation could not be found.
+    /// </summary>
+    OperationNotFound
 }

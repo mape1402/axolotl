@@ -6,9 +6,24 @@ namespace Axolotl.Mesh;
 public sealed record OperationExecutorOptions
 {
     /// <summary>
+    /// Gets code-first request bindings.
+    /// </summary>
+    public IAxolotlRequestRegistry RequestRegistry { get; init; } = AxolotlRequestRegistry.Empty;
+
+    /// <summary>
+    /// Gets the provider used to locate operations by key.
+    /// </summary>
+    public IOperationProvider OperationProvider { get; init; } = EmptyOperationProvider.Instance;
+
+    /// <summary>
     /// Gets the resolver used to locate adapters by operation kind.
     /// </summary>
     public required IOperationAdapterResolver AdapterResolver { get; init; }
+
+    /// <summary>
+    /// Gets the serializer used to convert typed models to internal payloads.
+    /// </summary>
+    public IOperationPayloadSerializer PayloadSerializer { get; init; } = new DefaultOperationPayloadSerializer();
 
     /// <summary>
     /// Gets the resolver used to resolve secret references during execution.

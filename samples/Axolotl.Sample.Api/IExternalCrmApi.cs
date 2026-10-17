@@ -22,4 +22,12 @@ internal interface IExternalCrmApi
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The HTTP result for the fake CRM response.</returns>
     Task<IResult> CreateOrderAsync(string orderId, HttpRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Looks up a fake CRM customer through a SOAP envelope.
+    /// </summary>
+    /// <param name="request">The HTTP request.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The HTTP result for the fake SOAP response.</returns>
+    Task<IResult> LookupCustomerSoapAsync(HttpRequest request, CancellationToken cancellationToken);
 }

@@ -16,10 +16,10 @@ namespace Axolotl.Tests;
 public sealed class ExecutionRoadmapTests
 {
     /// <summary>
-    /// Verifies that core services can be resolved through dependency injection interfaces.
+    /// Verifies that core services can be resolved without configuration or adapter modules.
     /// </summary>
     [TestMethod]
-    public void DependencyInjectionRegistersCoreInterfaces()
+    public void DependencyInjectionRegistersOnlyCoreInterfaces()
     {
         IServiceCollection services = new ServiceCollection();
         services.AddAxolotl();
@@ -31,10 +31,11 @@ public sealed class ExecutionRoadmapTests
         });
 
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationCompiler>());
-        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationYamlLoader>());
-        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationExecutor>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IAxolotlExecutor>());
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationAdapterResolver>());
         Assert.IsNotNull(serviceProvider.GetRequiredService<ISecretResolver>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationTemplateRenderer>());
+        Assert.IsNull(serviceProvider.GetService<IOperationYamlLoader>());
     }
 
     /// <summary>
@@ -273,7 +274,7 @@ public sealed class ExecutionRoadmapTests
         {
             Content = new StringContent("""{"customerId":"c-200"}""")
         });
-        var adapter = new HttpOperationAdapter(new HttpClient(handler));
+        var adapter = new HttpOperationAdapter(new HttpClient(handler), new DefaultOperationTemplateRenderer());
         var executor = new DefaultOperationExecutor(new OperationExecutorOptions
         {
             AdapterResolver = new OperationAdapterRegistry([adapter]),
@@ -312,7 +313,7 @@ public sealed class ExecutionRoadmapTests
         {
             Content = new StringContent("""{"error":"boom"}""")
         });
-        var adapter = new HttpOperationAdapter(new HttpClient(handler));
+        var adapter = new HttpOperationAdapter(new HttpClient(handler), new DefaultOperationTemplateRenderer());
         var executor = new DefaultOperationExecutor(new OperationExecutorOptions
         {
             AdapterResolver = new OperationAdapterRegistry([adapter]),
@@ -344,7 +345,7 @@ public sealed class ExecutionRoadmapTests
         {
             Content = new StringContent("""{"token":"token-123","customerId":"c-300"}""")
         });
-        var adapter = new HttpOperationAdapter(new HttpClient(handler));
+        var adapter = new HttpOperationAdapter(new HttpClient(handler), new DefaultOperationTemplateRenderer());
         var executor = new DefaultOperationExecutor(new OperationExecutorOptions
         {
             AdapterResolver = new OperationAdapterRegistry([adapter]),
@@ -387,10 +388,10 @@ public sealed class ExecutionRoadmapTests
     }
 
     /// <summary>
-    /// Verifies that unsupported YAML adapter kinds return structured errors.
+    /// Verifies that the YAML module preserves adapter configuration without knowing its kind.
     /// </summary>
     [TestMethod]
-    public void YamlLoaderReportsUnsupportedAdapterKind()
+    public void YamlLoaderPreservesUnknownAdapterKind()
     {
         var yaml = """
             key: customers.create
@@ -402,8 +403,11 @@ public sealed class ExecutionRoadmapTests
 
         var result = new OperationYamlLoader().Load(yaml);
 
-        Assert.IsFalse(result.Succeeded);
-        Assert.AreEqual(OperationErrorCode.AdapterConfigurationInvalid, result.Errors[0].Code);
+        Assert.IsTrue(result.Succeeded);
+        Assert.IsNotNull(result.OperationVersion);
+        Assert.AreEqual("grpc", result.OperationVersion.Kind);
+        Assert.AreEqual("grpc", result.OperationVersion.AdapterConfiguration.Kind);
+        Assert.AreEqual("POST", result.OperationVersion.AdapterConfiguration.Settings["method"]?.GetValue<string>());
     }
 
     private static DefaultOperationExecutor CreateExecutor(params IAxolotlOperationAdapter[] adapters)

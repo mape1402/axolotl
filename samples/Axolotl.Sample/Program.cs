@@ -1,8 +1,6 @@
 using System.Net;
-using System.Text.Json.Nodes;
 using Axolotl.Mesh;
 using Axolotl.Mesh.DependencyInjection;
-using Axolotl.Mesh.Yaml;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Axolotl.Sample;
@@ -27,6 +25,10 @@ internal static class Program
 
         services
             .AddAxolotl()
+            .UseRequests(requests => requests
+                .FromAssemblyContaining<SampleCustomerRequest>())
+            .UseYamlOperations(yaml => yaml
+                .FromYamlFiles("samples/*.yaml"))
             .UseHttp(http =>
                 http.HttpClient.ConfigurePrimaryHttpMessageHandler<SampleHttpMessageHandler>());
 
@@ -57,30 +59,22 @@ internal interface ISampleRunner
 }
 
 /// <summary>
-/// Loads, compiles, and executes the sample operation through injected Axolotl.Mesh services.
+/// Executes the sample operation through injected Axolotl.Mesh services.
 /// </summary>
 internal sealed class SampleRunner : ISampleRunner
 {
-    private readonly IOperationYamlLoader yamlLoader;
-    private readonly IOperationCompiler compiler;
-    private readonly IOperationExecutor executor;
+    private readonly IAxolotlExecutor executor;
     private readonly ISampleHttpRequestRecorder recorder;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SampleRunner"/> class.
     /// </summary>
-    /// <param name="yamlLoader">The YAML loader.</param>
-    /// <param name="compiler">The operation compiler.</param>
     /// <param name="executor">The operation executor.</param>
     /// <param name="recorder">The HTTP request recorder.</param>
     public SampleRunner(
-        IOperationYamlLoader yamlLoader,
-        IOperationCompiler compiler,
-        IOperationExecutor executor,
+        IAxolotlExecutor executor,
         ISampleHttpRequestRecorder recorder)
     {
-        this.yamlLoader = yamlLoader;
-        this.compiler = compiler;
         this.executor = executor;
         this.recorder = recorder;
     }
@@ -88,40 +82,26 @@ internal sealed class SampleRunner : ISampleRunner
     /// <inheritdoc />
     public async Task<int> RunAsync()
     {
-        var yamlPath = Path.Combine(AppContext.BaseDirectory, "samples", "customers.create.yaml");
-        var yaml = await File.ReadAllTextAsync(yamlPath).ConfigureAwait(false);
-        var loadResult = yamlLoader.Load(yaml);
-        Ensure(loadResult.Succeeded, "YAML sample failed to load.");
-
-        var compileResult = compiler.Compile(loadResult.OperationVersion!);
-        Ensure(compileResult.Succeeded, "Operation failed to compile.");
-        var operation = compileResult.Operation ?? throw new InvalidOperationException("Operation compiler returned no operation.");
-
-        var result = await executor.ExecuteAsync(new OperationExecutionRequest
-        {
-            Operation = operation,
-            Context = new OperationExecutionContext
+        var result = await executor.ExecuteAsync(
+            new SampleCustomerRequest
             {
-                CorrelationId = "sample-correlation",
-                Metadata = new Dictionary<string, string>
-                {
-                    ["source"] = "sample"
-                }
+                Id = "cust-001",
+                Name = "Ada Lovelace"
             },
-            Input = new JsonObject
+            new SampleMetadata
             {
-                ["id"] = "cust-001",
-                ["name"] = "Ada Lovelace"
-            }
-        }).ConfigureAwait(false);
+                Source = "sample"
+            }).ConfigureAwait(false);
 
         Ensure(result.Status == OperationExecutionStatus.Succeeded, $"Execution failed with status {result.Status}.");
-        Ensure(result.Output?["customerId"]?.GetValue<string>() == "crm-cust-001", "Unexpected customer id.");
+        Ensure(result.Output?.CustomerId == "crm-cust-001", "Unexpected customer id.");
         Ensure(
-            recorder.RequestUri?.ToString() == "https://crm.example/customers/cust-001?source=sample&trace=sample-correlation",
+            recorder.RequestUri?.ToString().StartsWith(
+                "https://crm.example/customers/cust-001?source=sample&trace=",
+                StringComparison.Ordinal) == true,
             "Unexpected request URI.");
         Ensure(recorder.AuthorizationHeader == "Bearer sample-token", "Authorization header was not resolved.");
-        Ensure(recorder.CorrelationHeader == "sample-correlation", "Correlation header was not templated.");
+        Ensure(!string.IsNullOrWhiteSpace(recorder.CorrelationHeader), "Correlation header was not templated.");
 
         var diagnosticText = string.Join(
             " ",
@@ -130,10 +110,9 @@ internal sealed class SampleRunner : ISampleRunner
         Ensure(!diagnosticText.Contains("https://crm.example", StringComparison.Ordinal), "Diagnostics leaked the base URL secret.");
 
         Console.WriteLine("Axolotl.Mesh sample executed successfully.");
-        Console.WriteLine($"Operation: {operation.OperationKey}@{operation.Version}");
-        Console.WriteLine($"Checksum: {operation.Checksum}");
+        Console.WriteLine($"Request: {nameof(SampleCustomerRequest)}");
         Console.WriteLine($"Adapter status: {result.AdapterStatus}");
-        Console.WriteLine($"Customer id: {result.Output?["customerId"]?.GetValue<string>()}");
+        Console.WriteLine($"Customer id: {result.Output?.CustomerId}");
         Console.WriteLine("Diagnostics redacted: true");
 
         return 0;
@@ -146,6 +125,45 @@ internal sealed class SampleRunner : ISampleRunner
             throw new InvalidOperationException(message);
         }
     }
+}
+
+/// <summary>
+/// Represents the sample customer input.
+/// </summary>
+[AxolotlOperation("customers.create")]
+internal sealed class SampleCustomerRequest : IAxolotlRequest<SampleCustomerResponse>
+{
+    /// <summary>
+    /// Gets the sample customer identifier.
+    /// </summary>
+    public required string Id { get; init; }
+
+    /// <summary>
+    /// Gets the sample customer name.
+    /// </summary>
+    public required string Name { get; init; }
+}
+
+/// <summary>
+/// Represents sample operation metadata.
+/// </summary>
+internal sealed class SampleMetadata
+{
+    /// <summary>
+    /// Gets the sample source.
+    /// </summary>
+    public required string Source { get; init; }
+}
+
+/// <summary>
+/// Represents the sample customer output.
+/// </summary>
+internal sealed class SampleCustomerResponse
+{
+    /// <summary>
+    /// Gets the CRM customer identifier.
+    /// </summary>
+    public required string CustomerId { get; init; }
 }
 
 /// <summary>
@@ -255,7 +273,9 @@ internal sealed class SampleHttpMessageHandler : HttpMessageHandler
 
         Ensure(body.Contains("Ada Lovelace", StringComparison.Ordinal), "Request body did not include the sample input.");
         Ensure(body.Contains("cust-001", StringComparison.Ordinal), "Request body did not include the sample id.");
-        Ensure(body.Contains("sample-correlation", StringComparison.Ordinal), "Request body did not include the sample context.");
+        var correlationHeader = recorder.CorrelationHeader;
+        Ensure(!string.IsNullOrWhiteSpace(correlationHeader), "Request did not include the sample context.");
+        Ensure(body.Contains(correlationHeader!, StringComparison.Ordinal), "Request body did not include the sample context.");
 
         return new HttpResponseMessage(HttpStatusCode.Created)
         {

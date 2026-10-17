@@ -14,7 +14,7 @@ All notable changes to Axolotl will be documented in this file.
 - Added a `customers.create` YAML sample and contract tests for the Iteration 0 acceptance criteria.
 - Added XML documentation generation and summaries for the public contract surface.
 - Added an initial library-first work plan for the Axolotl.Mesh contract spike.
-- Added in-process execution through `IOperationExecutor`, `DefaultOperationExecutor`, adapter resolution, and normalized execution results.
+- Added in-process execution through `IAxolotlExecutor`, `DefaultOperationExecutor`, adapter resolution, and normalized execution results.
 - Added mapping and validation extension points with pass-through defaults.
 - Added HTTP operation execution through `HttpOperationAdapter`.
 - Added YAML loading through `OperationYamlLoader`.
@@ -27,18 +27,31 @@ All notable changes to Axolotl will be documented in this file.
 - Added HTTP response normalization for JSON, text, and empty responses with request and response body size limits.
 - Added configurable HTTP client registration through the dependency injection helper.
 - Added the clean `AddAxolotl().Use...` builder composition API.
-- Added `UseOperations(...)` and `IOperationProvider` for loading compiled operations from YAML file patterns.
+- Added `UseYamlOperations(...)` and `IOperationProvider` support for loading compiled operations from YAML file patterns.
 - Added default resolution for `${config:...}` and `${env...}` references.
-- Added a ButterMorph builder hook for mapper and validator bridge implementations.
 - Added a more complete `Axolotl.Sample.Api` project that exposes HTTP endpoints and consumes configured operations through Axolotl.
+- Added the default operation payload serializer for converting application models into the internal payload representation.
+- Added `IAxolotlExecutor`, `IAxolotlRequest<TResponse>`, and `AxolotlOperationAttribute` for code-first operation execution.
+- Added definition-first execution through `IAxolotlExecutor.ExecuteAsync(string operationName, object? payload, ...)`.
+- Added request assembly scanning through `UseRequests(...).FromAssembly(...)`.
+- Added SOAP operation execution through `SoapOperationAdapter`.
+- Added `UseSoap(...)` builder registration with configurable `HttpClient` setup.
+- Added SOAP operation definitions with adapter-owned endpoint, action, namespaces, envelope, auth, expected status code, and body size limit settings.
+- Added a SOAP definition-first sample endpoint in `Axolotl.Sample.Api`.
 
 ### Changed
 
-- Changed the package identity to `Axolotl.Mesh` while keeping the existing single project structure.
+- Split the library into the `Axolotl.Mesh` core package plus optional Configuration, YAML, HTTP, and SOAP modules.
+- Changed the core package to depend only on dependency-injection abstractions; it no longer references configuration, YAML, HTTP, SOAP, or adapter-specific packages.
+- Changed YAML loading to preserve adapter-neutral configuration and defer its interpretation to the selected adapter module.
+- Changed request discovery to `UseRequests(...)` and YAML source registration to `UseYamlOperations(...)`.
 - Refocused the README on Axolotl.Mesh as a .NET library instead of a platform surface.
 - Changed XML documentation coverage from convention to enforced build rule for public APIs.
 - Changed the runnable sample to exercise dependency-injected HTTP configuration with path, query, header, body, and auth templating.
-- Changed samples and documentation to use `AddAxolotl().UseOperations(...).UseButterMorph().UseHttp()`.
+- Changed samples and documentation to use `AddAxolotl().UseRequests(...).UseConfiguration(...).UseYamlOperations(...).UseHttp().UseSoap()`.
+- Changed the samples to demonstrate one code-first operation and one definition-first operation.
+- Removed the temporary `OperationRequest<TInput>` execution API from the public path.
+- Changed HTTP and SOAP template rendering to share the same input, metadata, context, and secret resolution rules.
 
 ## [v0.1.0] - 2026-10-07
 
