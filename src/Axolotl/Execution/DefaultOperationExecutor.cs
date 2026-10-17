@@ -1,11 +1,12 @@
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace Axolotl.Mesh;
 
 /// <summary>
-/// Default in-process implementation of <see cref="IOperationExecutor"/>.
+/// Default in-process implementation of <see cref="IAxolotlExecutor"/>.
 /// </summary>
-public sealed class DefaultOperationExecutor : IOperationExecutor
+public sealed class DefaultOperationExecutor : IAxolotlExecutor
 {
     private readonly OperationExecutorOptions options;
 
@@ -16,7 +17,10 @@ public sealed class DefaultOperationExecutor : IOperationExecutor
     public DefaultOperationExecutor(OperationExecutorOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.RequestRegistry);
+        ArgumentNullException.ThrowIfNull(options.OperationProvider);
         ArgumentNullException.ThrowIfNull(options.AdapterResolver);
+        ArgumentNullException.ThrowIfNull(options.PayloadSerializer);
         ArgumentNullException.ThrowIfNull(options.SecretResolver);
         ArgumentNullException.ThrowIfNull(options.Mapper);
         ArgumentNullException.ThrowIfNull(options.Validator);
@@ -24,6 +28,115 @@ public sealed class DefaultOperationExecutor : IOperationExecutor
         ArgumentNullException.ThrowIfNull(options.RetryDelayStrategy);
 
         this.options = options;
+    }
+
+    /// <inheritdoc />
+    public ValueTask<OperationExecutionResult> ExecuteAsync(
+        IAxolotlRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return ExecuteCodeFirstAsync(request, metadata: null, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<OperationExecutionResult> ExecuteAsync<TMetadata>(
+        IAxolotlRequest request,
+        TMetadata metadata,
+        CancellationToken cancellationToken = default)
+    {
+        return ExecuteCodeFirstAsync(request, metadata, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<OperationExecutionResult<TResponse>> ExecuteAsync<TResponse>(
+        IAxolotlRequest<TResponse> request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var result = await ExecuteCodeFirstAsync(request, metadata: null, cancellationToken).ConfigureAwait(false);
+        return ToTypedResult<TResponse>(result);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<OperationExecutionResult<TResponse>> ExecuteAsync<TResponse, TMetadata>(
+        IAxolotlRequest<TResponse> request,
+        TMetadata metadata,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var result = await ExecuteCodeFirstAsync(request, metadata, cancellationToken).ConfigureAwait(false);
+        return ToTypedResult<TResponse>(result);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<OperationExecutionResult> ExecuteAsync(
+        string operationName,
+        object? payload,
+        CancellationToken cancellationToken = default)
+    {
+        return ExecuteDefinitionAsync(operationName, version: null, payload, metadata: null, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<OperationExecutionResult> ExecuteAsync(
+        string operationName,
+        object? payload,
+        object? metadata,
+        CancellationToken cancellationToken = default)
+    {
+        return ExecuteDefinitionAsync(operationName, version: null, payload, metadata, cancellationToken);
+    }
+
+    private ValueTask<OperationExecutionResult> ExecuteCodeFirstAsync(
+        object request,
+        object? metadata,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var requestType = request.GetType();
+        if (!options.RequestRegistry.TryGet(requestType, out var descriptor))
+        {
+            return ValueTask.FromResult(RequestBindingNotFound(requestType));
+        }
+
+        return ExecuteDefinitionAsync(
+            descriptor.OperationName,
+            descriptor.Version,
+            request,
+            metadata,
+            cancellationToken);
+    }
+
+    private async ValueTask<OperationExecutionResult> ExecuteDefinitionAsync(
+        string operationName,
+        string? version,
+        object? payload,
+        object? metadata,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationName);
+
+        var operation = await options.OperationProvider.GetAsync(
+                operationName,
+                version,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (operation is null)
+        {
+            return OperationNotFound(operationName, version);
+        }
+
+        return await ExecuteAsync(new OperationExecutionRequest
+        {
+            Operation = operation,
+            Context = CreateContext(metadata),
+            Input = options.PayloadSerializer.SerializeInput(payload),
+            CancellationToken = cancellationToken
+        }).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -395,6 +508,99 @@ public sealed class DefaultOperationExecutor : IOperationExecutor
             .ToArray();
     }
 
+    private OperationExecutionContext CreateContext(object? metadata)
+    {
+        return new OperationExecutionContext
+        {
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            Metadata = options.PayloadSerializer.SerializeMetadata(metadata)
+        };
+    }
+
+    private OperationExecutionResult<TOutput> ToTypedResult<TOutput>(OperationExecutionResult result)
+    {
+        if (result.Status != OperationExecutionStatus.Succeeded)
+        {
+            return CreateTypedResult<TOutput>(result, default);
+        }
+
+        try
+        {
+            return CreateTypedResult(
+                result,
+                options.PayloadSerializer.DeserializeOutput<TOutput>(result.Output));
+        }
+        catch (JsonException exception)
+        {
+            return CreateTypedResult<TOutput>(result, default, OutputConversionFailed(exception));
+        }
+        catch (NotSupportedException exception)
+        {
+            return CreateTypedResult<TOutput>(result, default, OutputConversionFailed(exception));
+        }
+    }
+
+    private static OperationExecutionResult<TOutput> CreateTypedResult<TOutput>(
+        OperationExecutionResult result,
+        TOutput? output,
+        OperationError? error = null)
+    {
+        return new OperationExecutionResult<TOutput>
+        {
+            Status = error is null ? result.Status : OperationExecutionStatus.MappingFailed,
+            Output = error is null ? output : default,
+            RawOutput = result.Output?.DeepClone(),
+            AdapterStatus = result.AdapterStatus,
+            Duration = result.Duration,
+            RetryAttempts = result.RetryAttempts,
+            Error = error ?? result.Error,
+            Diagnostics = result.Diagnostics
+        };
+    }
+
+    private static OperationExecutionResult OperationNotFound(string operationKey, string? version)
+    {
+        var metadata = new Dictionary<string, string>
+        {
+            ["operation.key"] = operationKey
+        };
+
+        if (!string.IsNullOrWhiteSpace(version))
+        {
+            metadata["operation.version"] = version;
+        }
+
+        return new OperationExecutionResult
+        {
+            Status = OperationExecutionStatus.Failed,
+            Error = new OperationError
+            {
+                Code = OperationErrorCode.OperationNotFound,
+                Message = string.IsNullOrWhiteSpace(version)
+                    ? $"Operation '{operationKey}' was not found."
+                    : $"Operation '{operationKey}' version '{version}' was not found.",
+                Metadata = metadata
+            }
+        };
+    }
+
+    private static OperationExecutionResult RequestBindingNotFound(Type requestType)
+    {
+        return new OperationExecutionResult
+        {
+            Status = OperationExecutionStatus.Failed,
+            Error = new OperationError
+            {
+                Code = OperationErrorCode.OperationNotFound,
+                Message = $"Request type '{requestType.FullName}' is not bound to an Axolotl operation.",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["request.type"] = requestType.FullName ?? requestType.Name
+                }
+            }
+        };
+    }
+
     private OperationExecutionResult Failure(
         OperationExecutionStatus status,
         OperationError error,
@@ -482,6 +688,19 @@ public sealed class DefaultOperationExecutor : IOperationExecutor
             Code = OperationErrorCode.RetryExhausted,
             Message = message,
             Retryable = false
+        };
+    }
+
+    private static OperationError OutputConversionFailed(Exception exception)
+    {
+        return new OperationError
+        {
+            Code = OperationErrorCode.MappingFailed,
+            Message = "Operation output could not be converted to the requested output model.",
+            Metadata = new Dictionary<string, string>
+            {
+                ["exception.type"] = exception.GetType().Name
+            }
         };
     }
 

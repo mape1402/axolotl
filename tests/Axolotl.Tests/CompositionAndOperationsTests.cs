@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Axolotl.Mesh;
+using Axolotl.Mesh.Configuration;
 using Axolotl.Mesh.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,15 +15,16 @@ namespace Axolotl.Tests;
 public sealed class CompositionAndOperationsTests
 {
     /// <summary>
-    /// Verifies that the clean builder API registers core services and HTTP capability.
+    /// Verifies that the clean builder API registers core services and transport capabilities.
     /// </summary>
     [TestMethod]
-    public void AddAxolotlBuilderRegistersCoreAndHttpServices()
+    public void AddAxolotlBuilderRegistersCoreAndAdapterServices()
     {
         IServiceCollection services = new ServiceCollection();
         services
             .AddAxolotl()
-            .UseHttp();
+            .UseHttp()
+            .UseSoap();
 
         using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -31,9 +33,10 @@ public sealed class CompositionAndOperationsTests
         });
 
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationCompiler>());
-        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationExecutor>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IAxolotlExecutor>());
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationProvider>());
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationAdapterResolver>().Resolve("http"));
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationAdapterResolver>().Resolve("soap"));
     }
 
     /// <summary>
@@ -66,7 +69,7 @@ public sealed class CompositionAndOperationsTests
             services.AddSingleton<IConfiguration>(configuration);
             services
                 .AddAxolotl()
-                .UseOperations(operations => operations.FromConfiguration(configuration, "Axolotl:Operations"))
+                .UseYamlOperations(yaml => yaml.FromConfiguration(configuration, "Axolotl:Operations"))
                 .UseHttp();
 
             using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -127,17 +130,16 @@ public sealed class CompositionAndOperationsTests
     }
 
     /// <summary>
-    /// Verifies that the ButterMorph builder can replace mapper and validator bridge services.
+    /// Verifies that the core preserves application-provided mapping and validation implementations.
     /// </summary>
     [TestMethod]
-    public void UseButterMorphCanRegisterMapperAndValidatorBridges()
+    public void AddAxolotlPreservesApplicationProvidedExtensions()
     {
         IServiceCollection services = new ServiceCollection();
+        services.AddSingleton<IOperationPayloadMapper, FakeMapper>();
+        services.AddSingleton<IOperationPayloadValidator, FakeValidator>();
         services
-            .AddAxolotl()
-            .UseButterMorph(butterMorph => butterMorph
-                .UseMapper<FakeButterMorphMapper>()
-                .UseValidator<FakeButterMorphValidator>());
+            .AddAxolotl();
 
         using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -145,13 +147,13 @@ public sealed class CompositionAndOperationsTests
             ValidateScopes = true
         });
 
-        Assert.IsInstanceOfType<FakeButterMorphMapper>(
+        Assert.IsInstanceOfType<FakeMapper>(
             serviceProvider.GetRequiredService<IOperationPayloadMapper>());
-        Assert.IsInstanceOfType<FakeButterMorphValidator>(
+        Assert.IsInstanceOfType<FakeValidator>(
             serviceProvider.GetRequiredService<IOperationPayloadValidator>());
     }
 
-    private sealed class FakeButterMorphMapper : IOperationPayloadMapper
+    private sealed class FakeMapper : IOperationPayloadMapper
     {
         public ValueTask<OperationMappingResult> MapAsync(
             OperationMappingRequest request,
@@ -161,7 +163,7 @@ public sealed class CompositionAndOperationsTests
         }
     }
 
-    private sealed class FakeButterMorphValidator : IOperationPayloadValidator
+    private sealed class FakeValidator : IOperationPayloadValidator
     {
         public ValueTask<OperationValidationResult> ValidateAsync(
             OperationValidationRequest request,

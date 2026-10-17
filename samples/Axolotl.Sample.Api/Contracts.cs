@@ -1,9 +1,12 @@
+using Axolotl.Mesh;
+
 namespace Axolotl.Sample.Api;
 
 /// <summary>
 /// Represents the request body used by the sample customer endpoint.
 /// </summary>
-internal sealed class CreateCustomerRequest
+[AxolotlOperation("customers.create")]
+internal sealed class CreateCustomerRequest : IAxolotlRequest<ExternalCustomerResponse>
 {
     /// <summary>
     /// Gets the customer identifier.
@@ -38,6 +41,17 @@ internal sealed class CreateOrderRequest
 }
 
 /// <summary>
+/// Represents the request body used by the sample SOAP lookup endpoint.
+/// </summary>
+internal sealed class LookupCustomerRequest
+{
+    /// <summary>
+    /// Gets the customer identifier.
+    /// </summary>
+    public required string CustomerId { get; init; }
+}
+
+/// <summary>
 /// Represents the health response returned by the sample API.
 /// </summary>
 internal sealed class HealthStatus
@@ -67,6 +81,33 @@ internal sealed class ExternalCustomerResponse
     /// Gets the response source.
     /// </summary>
     public required string Source { get; init; }
+}
+
+/// <summary>
+/// Represents the customer request received by the fake CRM endpoint.
+/// </summary>
+internal sealed class ExternalCustomerRequest
+{
+    /// <summary>
+    /// Gets the customer name.
+    /// </summary>
+    public string? Name { get; init; }
+}
+
+/// <summary>
+/// Represents the order request received by the fake CRM endpoint.
+/// </summary>
+internal sealed class ExternalOrderRequest
+{
+    /// <summary>
+    /// Gets the customer identifier.
+    /// </summary>
+    public string? CustomerId { get; init; }
+
+    /// <summary>
+    /// Gets the order total.
+    /// </summary>
+    public decimal? Total { get; init; }
 }
 
 /// <summary>

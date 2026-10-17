@@ -7,14 +7,12 @@
     <AssemblyName>Axolotl.Mesh</AssemblyName>
     <RootNamespace>Axolotl.Mesh</RootNamespace>
     <PackageType>Dependency</PackageType>
-    <Description>Library primitives for defining, compiling, and executing external operations through adapters.</Description>
-    <PackageTags>$(PackageTags);operations;adapters;external-systems</PackageTags>
+    <Description>Core engine and extension contracts for defining, compiling, and executing operations.</Description>
+    <PackageTags>$(PackageTags);operations;microkernel;engine</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.0" />
   </ItemGroup>
 
 </Project>
