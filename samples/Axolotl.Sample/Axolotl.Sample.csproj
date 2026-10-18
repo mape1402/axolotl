@@ -14,6 +14,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <ProjectReference Include="..\..\src\Axolotl\Axolotl.csproj" />
     <ProjectReference Include="..\..\src\Axolotl.Http\Axolotl.Http.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Storage.FileSystem\Axolotl.Storage.FileSystem.csproj" />
     <ProjectReference Include="..\..\src\Axolotl.Yaml\Axolotl.Yaml.csproj" />
   </ItemGroup>
 

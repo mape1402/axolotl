@@ -30,6 +30,7 @@ public sealed class CoreCompositionTests
         Assert.IsNotNull(serviceProvider.GetRequiredService<IAxolotlExecutor>());
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationAdapterResolver>());
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationTemplateRenderer>());
-        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationProvider>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationDefinitionStore>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationResolver>());
     }
 }

@@ -128,34 +128,77 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
         };
     }
 
-    private static OperationMappingReference? CreateMappingReference(string? id)
+    private static OperationMappingReference? CreateMappingReference(object? value)
     {
-        return id is null ? null : new OperationMappingReference { Id = id };
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (value is string id)
+        {
+            return new OperationMappingReference { Id = id };
+        }
+
+        var snapshot = JsonSerializer.SerializeToNode(value, AxolotlJson.Options)?.AsObject();
+        if (snapshot is null)
+        {
+            return null;
+        }
+
+        return new OperationMappingReference
+        {
+            Id = snapshot["id"]?.GetValue<string>() ?? "inline",
+            Provider = snapshot["provider"]?.GetValue<string>() ?? "default",
+            Version = snapshot["version"]?.GetValue<string>(),
+            Snapshot = snapshot
+        };
     }
 
     private static OperationValidationReference[] CreateValidationReferences(YamlOperationDocument document)
     {
         var validations = new List<OperationValidationReference>();
 
-        if (document.Input?.Validation is not null)
-        {
-            validations.Add(new OperationValidationReference
-            {
-                Id = document.Input.Validation,
-                Target = OperationValidationTarget.Input.ToString()
-            });
-        }
-
-        if (document.Output?.Validation is not null)
-        {
-            validations.Add(new OperationValidationReference
-            {
-                Id = document.Output.Validation,
-                Target = OperationValidationTarget.Output.ToString()
-            });
-        }
+        AddValidation(validations, document.Input?.Validation, OperationValidationTarget.Input);
+        AddValidation(validations, document.Output?.Validation, OperationValidationTarget.Output);
 
         return [.. validations];
+    }
+
+    private static void AddValidation(
+        ICollection<OperationValidationReference> validations,
+        object? value,
+        OperationValidationTarget target)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        if (value is string id)
+        {
+            validations.Add(new OperationValidationReference
+            {
+                Id = id,
+                Target = target.ToString()
+            });
+            return;
+        }
+
+        var snapshot = JsonSerializer.SerializeToNode(value, AxolotlJson.Options)?.AsObject();
+        if (snapshot is null)
+        {
+            return;
+        }
+
+        validations.Add(new OperationValidationReference
+        {
+            Id = snapshot["id"]?.GetValue<string>() ?? "inline",
+            Provider = snapshot["provider"]?.GetValue<string>() ?? "default",
+            Version = snapshot["version"]?.GetValue<string>(),
+            Target = target.ToString(),
+            Snapshot = snapshot
+        });
     }
 
     private static ExecutionPolicy CreateExecutionPolicy(YamlExecutionDocument? document)
@@ -232,16 +275,16 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
     {
         public string? Schema { get; set; }
 
-        public string? Validation { get; set; }
+        public object? Validation { get; set; }
 
         public object? Snapshot { get; set; }
     }
 
     private sealed class YamlMappingDocument
     {
-        public string? Request { get; set; }
+        public object? Request { get; set; }
 
-        public string? Response { get; set; }
+        public object? Response { get; set; }
     }
 
     private sealed class YamlExecutionDocument

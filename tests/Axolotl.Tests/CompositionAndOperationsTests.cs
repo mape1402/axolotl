@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Axolotl.Mesh;
 using Axolotl.Mesh.Configuration;
 using Axolotl.Mesh.DependencyInjection;
+using Axolotl.Mesh.Storage.FileSystem.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -34,16 +35,16 @@ public sealed class CompositionAndOperationsTests
 
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationCompiler>());
         Assert.IsNotNull(serviceProvider.GetRequiredService<IAxolotlExecutor>());
-        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationProvider>());
+        Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationResolver>());
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationAdapterResolver>().Resolve("http"));
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationAdapterResolver>().Resolve("soap"));
     }
 
     /// <summary>
-    /// Verifies that the operation provider loads and compiles operations from configured YAML files.
+    /// Verifies that the operation resolver loads and compiles operations from configured YAML files.
     /// </summary>
     [TestMethod]
-    public async Task OperationProviderLoadsYamlFilesFromConfiguration()
+    public async Task OperationResolverLoadsYamlFilesFromConfiguration()
     {
         var directory = Directory.CreateTempSubdirectory("axolotl-operations-");
         try
@@ -69,7 +70,9 @@ public sealed class CompositionAndOperationsTests
             services.AddSingleton<IConfiguration>(configuration);
             services
                 .AddAxolotl()
-                .UseYamlOperations(yaml => yaml.FromConfiguration(configuration, "Axolotl:Operations"))
+                .UseYamlDefinitions()
+                .UseFileSystemStorage(storage => storage
+                    .FromFiles(Path.Combine(directory.FullName, "*.yaml")))
                 .UseHttp();
 
             using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -78,8 +81,8 @@ public sealed class CompositionAndOperationsTests
                 ValidateScopes = true
             });
 
-            var provider = serviceProvider.GetRequiredService<IOperationProvider>();
-            var operation = await provider.GetAsync("customers.create");
+            var resolver = serviceProvider.GetRequiredService<IOperationResolver>();
+            var operation = await resolver.ResolveAsync("customers.create");
 
             Assert.IsNotNull(operation);
             Assert.AreEqual("customers.create", operation.OperationKey);

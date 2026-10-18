@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Axolotl.Mesh.Crabalidator</PackageId>
+    <Title>Axolotl.Mesh.Crabalidator</Title>
+    <AssemblyName>Axolotl.Mesh.Crabalidator</AssemblyName>
+    <RootNamespace>Axolotl.Mesh.Crabalidator</RootNamespace>
+    <PackageType>Dependency</PackageType>
+    <Description>Crabalidator code-first validation provider for Axolotl.Mesh.</Description>
+    <PackageTags>$(PackageTags);crabalidator;validation;code-first</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Crabalidator" Version="1.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Axolotl\Axolotl.csproj" />
+  </ItemGroup>
+
+</Project>

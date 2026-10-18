@@ -6,6 +6,11 @@ namespace Axolotl.Mesh;
 public interface IOperationPayloadValidator
 {
     /// <summary>
+    /// Gets the provider identifier resolved by the validation pipeline.
+    /// </summary>
+    string Provider => "default";
+
+    /// <summary>
     /// Validates a payload for the requested validation target.
     /// </summary>
     /// <param name="request">The validation request.</param>

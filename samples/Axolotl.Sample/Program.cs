@@ -1,6 +1,7 @@
 using System.Net;
 using Axolotl.Mesh;
 using Axolotl.Mesh.DependencyInjection;
+using Axolotl.Mesh.Storage.FileSystem.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Axolotl.Sample;
@@ -27,8 +28,9 @@ internal static class Program
             .AddAxolotl()
             .UseRequests(requests => requests
                 .FromAssemblyContaining<SampleCustomerRequest>())
-            .UseYamlOperations(yaml => yaml
-                .FromYamlFiles("samples/*.yaml"))
+            .UseYamlDefinitions()
+            .UseFileSystemStorage(storage => storage
+                .FromFiles("samples/*.yaml"))
             .UseHttp(http =>
                 http.HttpClient.ConfigurePrimaryHttpMessageHandler<SampleHttpMessageHandler>());
 

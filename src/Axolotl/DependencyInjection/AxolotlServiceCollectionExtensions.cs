@@ -41,21 +41,66 @@ public static class AxolotlServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Replaces the operation provider used by the Axolotl engine.
+    /// Replaces the operation definition store used by the Axolotl engine.
     /// </summary>
-    /// <typeparam name="TProvider">The operation provider implementation.</typeparam>
+    /// <typeparam name="TStore">The operation definition store implementation.</typeparam>
     /// <param name="builder">The Axolotl builder.</param>
     /// <returns>The same builder for chaining.</returns>
-    public static IAxolotlBuilder UseOperationProvider<TProvider>(this IAxolotlBuilder builder)
-        where TProvider : class, IOperationProvider
+    public static IAxolotlBuilder UseOperationDefinitionStore<TStore>(this IAxolotlBuilder builder)
+        where TStore : class, IOperationDefinitionStore
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.Services.RemoveAll<IOperationProvider>();
-        builder.Services.AddSingleton<TProvider>();
-        builder.Services.AddSingleton<IOperationProvider>(serviceProvider =>
-            serviceProvider.GetRequiredService<TProvider>());
+        builder.Services.RemoveAll<IOperationDefinitionStore>();
+        builder.Services.AddSingleton<TStore>();
+        builder.Services.AddSingleton<IOperationDefinitionStore>(serviceProvider =>
+            serviceProvider.GetRequiredService<TStore>());
+        builder.Services.RemoveAll<IOperationResolver>();
+        builder.Services.AddSingleton<IOperationResolver, DefaultOperationResolver>();
 
+        return builder;
+    }
+
+    /// <summary>
+    /// Registers an operation definition decoder module.
+    /// </summary>
+    /// <typeparam name="TDecoder">The operation definition decoder implementation.</typeparam>
+    /// <param name="builder">The Axolotl builder.</param>
+    /// <returns>The same builder for chaining.</returns>
+    public static IAxolotlBuilder UseOperationDefinitionDecoder<TDecoder>(this IAxolotlBuilder builder)
+        where TDecoder : class, IOperationDefinitionDecoder
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Services.AddSingleton<IOperationDefinitionDecoder, TDecoder>();
+        return builder;
+    }
+
+    /// <summary>
+    /// Registers a mapping provider module.
+    /// </summary>
+    /// <typeparam name="TMapper">The mapping provider implementation.</typeparam>
+    /// <param name="builder">The Axolotl builder.</param>
+    /// <returns>The same builder for chaining.</returns>
+    public static IAxolotlBuilder UseMappingProvider<TMapper>(this IAxolotlBuilder builder)
+        where TMapper : class, IOperationPayloadMapper
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddSingleton<IOperationPayloadMapper, TMapper>();
+        return builder;
+    }
+
+    /// <summary>
+    /// Registers a validation provider module.
+    /// </summary>
+    /// <typeparam name="TValidator">The validation provider implementation.</typeparam>
+    /// <param name="builder">The Axolotl builder.</param>
+    /// <returns>The same builder for chaining.</returns>
+    public static IAxolotlBuilder UseValidationProvider<TValidator>(this IAxolotlBuilder builder)
+        where TValidator : class, IOperationPayloadValidator
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddSingleton<IOperationPayloadValidator, TValidator>();
         return builder;
     }
 
@@ -66,11 +111,15 @@ public static class AxolotlServiceCollectionExtensions
         services.TryAddSingleton<IOperationPayloadSerializer, DefaultOperationPayloadSerializer>();
         services.TryAddSingleton<IOperationPayloadMapper, PassThroughOperationPayloadMapper>();
         services.TryAddSingleton<IOperationPayloadValidator, PassThroughOperationPayloadValidator>();
+        services.TryAddSingleton<IOperationPayloadMapperResolver, OperationPayloadMapperRegistry>();
+        services.TryAddSingleton<IOperationPayloadValidatorResolver, OperationPayloadValidatorRegistry>();
         services.TryAddSingleton<IOperationTemplateRenderer, DefaultOperationTemplateRenderer>();
         services.TryAddSingleton<IRedactionService, DefaultRedactionService>();
         services.TryAddSingleton<IRetryDelayStrategy, DefaultRetryDelayStrategy>();
         services.TryAddSingleton<IOperationAdapterResolver, OperationAdapterRegistry>();
-        services.TryAddSingleton<IOperationProvider>(EmptyOperationProvider.Instance);
+        services.TryAddSingleton<IOperationDefinitionStore>(EmptyOperationDefinitionStore.Instance);
+        services.TryAddSingleton<IOperationDefinitionDecoderResolver, OperationDefinitionDecoderRegistry>();
+        services.TryAddSingleton<IOperationResolver, DefaultOperationResolver>();
 
         GetOrAddRequestRegistryOptions(services);
         services.TryAddSingleton<IAxolotlRequestRegistry>(serviceProvider =>
@@ -108,15 +157,18 @@ public static class AxolotlServiceCollectionExtensions
     {
         return new OperationExecutorOptions
         {
-            OperationProvider = serviceProvider.GetRequiredService<IOperationProvider>(),
+            OperationResolver = serviceProvider.GetRequiredService<IOperationResolver>(),
             RequestRegistry = serviceProvider.GetRequiredService<IAxolotlRequestRegistry>(),
             AdapterResolver = serviceProvider.GetRequiredService<IOperationAdapterResolver>(),
             PayloadSerializer = serviceProvider.GetRequiredService<IOperationPayloadSerializer>(),
             SecretResolver = serviceProvider.GetRequiredService<ISecretResolver>(),
             Mapper = serviceProvider.GetRequiredService<IOperationPayloadMapper>(),
+            MapperResolver = serviceProvider.GetRequiredService<IOperationPayloadMapperResolver>(),
             Validator = serviceProvider.GetRequiredService<IOperationPayloadValidator>(),
+            ValidatorResolver = serviceProvider.GetRequiredService<IOperationPayloadValidatorResolver>(),
             RedactionService = serviceProvider.GetRequiredService<IRedactionService>(),
-            RetryDelayStrategy = serviceProvider.GetRequiredService<IRetryDelayStrategy>()
+            RetryDelayStrategy = serviceProvider.GetRequiredService<IRetryDelayStrategy>(),
+            Observers = serviceProvider.GetServices<IOperationExecutionObserver>().ToArray()
         };
     }
 }

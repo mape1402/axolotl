@@ -18,7 +18,6 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.RequestRegistry);
-        ArgumentNullException.ThrowIfNull(options.OperationProvider);
         ArgumentNullException.ThrowIfNull(options.AdapterResolver);
         ArgumentNullException.ThrowIfNull(options.PayloadSerializer);
         ArgumentNullException.ThrowIfNull(options.SecretResolver);
@@ -119,11 +118,9 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operationName);
 
-        var operation = await options.OperationProvider.GetAsync(
-                operationName,
-                version,
-                cancellationToken)
-            .ConfigureAwait(false);
+        var operation = options.OperationResolver is null
+            ? await options.OperationProvider.GetAsync(operationName, version, cancellationToken).ConfigureAwait(false)
+            : await options.OperationResolver.ResolveAsync(operationName, version, cancellationToken).ConfigureAwait(false);
 
         if (operation is null)
         {
@@ -135,12 +132,25 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
             Operation = operation,
             Context = CreateContext(metadata),
             Input = options.PayloadSerializer.SerializeInput(payload),
+            InputModel = payload,
             CancellationToken = cancellationToken
         }).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask<OperationExecutionResult> ExecuteAsync(OperationExecutionRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Operation);
+        ArgumentNullException.ThrowIfNull(request.Context);
+
+        await NotifyStartedAsync(request).ConfigureAwait(false);
+        var result = await ExecuteCoreAsync(request).ConfigureAwait(false);
+        await NotifyCompletedAsync(request, result).ConfigureAwait(false);
+        return result;
+    }
+
+    private async ValueTask<OperationExecutionResult> ExecuteCoreAsync(OperationExecutionRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Operation);
@@ -179,14 +189,15 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
                     resolvedSecrets);
             }
 
-            var inputValidation = await options.Validator.ValidateAsync(
+            var inputValidation = await ValidateAsync(
                     new OperationValidationRequest
                     {
                         Operation = request.Operation,
                         Context = request.Context,
                         Target = OperationValidationTarget.Input,
                         Validations = SelectValidations(request.Operation, OperationValidationTarget.Input),
-                        Payload = request.Input
+                        Payload = request.Input,
+                        SourceModel = request.InputModel ?? request.Input
                     },
                     request.CancellationToken)
                 .ConfigureAwait(false);
@@ -203,14 +214,15 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
                     resolvedSecrets);
             }
 
-            var requestMapping = await options.Mapper.MapAsync(
+            var requestMapping = await MapAsync(
                     new OperationMappingRequest
                     {
                         Operation = request.Operation,
                         Context = request.Context,
                         Stage = OperationMappingStage.Request,
                         Mapping = request.Operation.RequestMapping,
-                        Payload = request.Input
+                        Payload = request.Input,
+                        SourceModel = request.InputModel ?? request.Input
                     },
                     request.CancellationToken)
                 .ConfigureAwait(false);
@@ -270,14 +282,15 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
                     execution.Result.Status);
             }
 
-            var responseMapping = await options.Mapper.MapAsync(
+            var responseMapping = await MapAsync(
                     new OperationMappingRequest
                     {
                         Operation = request.Operation,
                         Context = request.Context,
                         Stage = OperationMappingStage.Response,
                         Mapping = request.Operation.ResponseMapping,
-                        Payload = execution.Result.Payload
+                        Payload = execution.Result.Payload,
+                        SourceModel = execution.Result.Payload
                     },
                     request.CancellationToken)
                 .ConfigureAwait(false);
@@ -295,14 +308,15 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
                     execution.Result.Status);
             }
 
-            var outputValidation = await options.Validator.ValidateAsync(
+            var outputValidation = await ValidateAsync(
                     new OperationValidationRequest
                     {
                         Operation = request.Operation,
                         Context = request.Context,
                         Target = OperationValidationTarget.Output,
                         Validations = SelectValidations(request.Operation, OperationValidationTarget.Output),
-                        Payload = responseMapping.Payload
+                        Payload = responseMapping.Payload,
+                        SourceModel = responseMapping.Payload
                     },
                     request.CancellationToken)
                 .ConfigureAwait(false);
@@ -351,6 +365,51 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
                 request.Operation,
                 resolvedSecrets);
         }
+    }
+
+    private ValueTask<OperationMappingResult> MapAsync(
+        OperationMappingRequest request,
+        CancellationToken cancellationToken)
+    {
+        return options.MapperResolver is null
+            ? options.Mapper.MapAsync(request, cancellationToken)
+            : options.MapperResolver.MapAsync(request, cancellationToken);
+    }
+
+    private async ValueTask NotifyStartedAsync(OperationExecutionRequest request)
+    {
+        foreach (var observer in options.Observers)
+        {
+            await observer.OnStartedAsync(new OperationExecutionStarted
+            {
+                Operation = request.Operation,
+                Context = request.Context
+            }, request.CancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask NotifyCompletedAsync(
+        OperationExecutionRequest request,
+        OperationExecutionResult result)
+    {
+        foreach (var observer in options.Observers)
+        {
+            await observer.OnCompletedAsync(new OperationExecutionCompleted
+            {
+                Operation = request.Operation,
+                Context = request.Context,
+                Result = result
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private ValueTask<OperationValidationResult> ValidateAsync(
+        OperationValidationRequest request,
+        CancellationToken cancellationToken)
+    {
+        return options.ValidatorResolver is null
+            ? options.Validator.ValidateAsync(request, cancellationToken)
+            : options.ValidatorResolver.ValidateAsync(request, cancellationToken);
     }
 
     private async ValueTask<OperationError?> ResolveSecretsAsync(

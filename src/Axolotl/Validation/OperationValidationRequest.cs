@@ -31,6 +31,11 @@ public sealed record OperationValidationRequest
     /// Gets the payload to validate.
     /// </summary>
     public JsonNode? Payload { get; init; }
+
+    /// <summary>
+    /// Gets the original typed source model when one is available.
+    /// </summary>
+    public object? SourceModel { get; init; }
 }
 
 /// <summary>

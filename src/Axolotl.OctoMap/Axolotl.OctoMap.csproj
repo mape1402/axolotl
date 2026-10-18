@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Axolotl.Mesh.OctoMap</PackageId>
+    <Title>Axolotl.Mesh.OctoMap</Title>
+    <AssemblyName>Axolotl.Mesh.OctoMap</AssemblyName>
+    <RootNamespace>Axolotl.Mesh.OctoMap</RootNamespace>
+    <PackageType>Dependency</PackageType>
+    <Description>OctoMap code-first mapping provider for Axolotl.Mesh.</Description>
+    <PackageTags>$(PackageTags);octomap;mapping;code-first</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OctoMap" Version="1.1.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Axolotl\Axolotl.csproj" />
+  </ItemGroup>
+
+</Project>

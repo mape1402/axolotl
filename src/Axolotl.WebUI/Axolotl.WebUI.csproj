@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Axolotl.Mesh.WebUI</PackageId>
+    <Title>Axolotl.Mesh.WebUI</Title>
+    <AssemblyName>Axolotl.Mesh.WebUI</AssemblyName>
+    <RootNamespace>Axolotl.Mesh.WebUI</RootNamespace>
+    <PackageType>Dependency</PackageType>
+    <Description>Opt-in operation definition management WebUI for Axolotl.Mesh.</Description>
+    <PackageTags>$(PackageTags);webui;management;operations</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Axolotl\Axolotl.csproj" />
+    <ProjectReference Include="..\Axolotl.Management\Axolotl.Management.csproj" />
+  </ItemGroup>
+
+</Project>

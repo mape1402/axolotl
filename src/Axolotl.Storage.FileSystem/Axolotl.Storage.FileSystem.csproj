@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Axolotl.Mesh.Storage.FileSystem</PackageId>
+    <Title>Axolotl.Mesh.Storage.FileSystem</Title>
+    <AssemblyName>Axolotl.Mesh.Storage.FileSystem</AssemblyName>
+    <RootNamespace>Axolotl.Mesh.Storage.FileSystem</RootNamespace>
+    <PackageType>Dependency</PackageType>
+    <Description>File system operation definition storage for Axolotl.Mesh.</Description>
+    <PackageTags>$(PackageTags);storage;filesystem;operations</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Axolotl\Axolotl.csproj" />
+  </ItemGroup>
+
+</Project>

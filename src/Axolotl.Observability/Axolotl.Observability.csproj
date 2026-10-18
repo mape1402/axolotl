@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Axolotl.Mesh.Observability</PackageId>
+    <Title>Axolotl.Mesh.Observability</Title>
+    <AssemblyName>Axolotl.Mesh.Observability</AssemblyName>
+    <RootNamespace>Axolotl.Mesh.Observability</RootNamespace>
+    <PackageType>Dependency</PackageType>
+    <Description>OpenTelemetry-compatible diagnostics and metrics for Axolotl.Mesh.</Description>
+    <PackageTags>$(PackageTags);observability;metrics;tracing</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Axolotl\Axolotl.csproj" />
+  </ItemGroup>
+
+</Project>

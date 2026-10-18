@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Axolotl.Mesh.Management</PackageId>
+    <Title>Axolotl.Mesh.Management</Title>
+    <AssemblyName>Axolotl.Mesh.Management</AssemblyName>
+    <RootNamespace>Axolotl.Mesh.Management</RootNamespace>
+    <PackageType>Dependency</PackageType>
+    <Description>Operation definition management services for Axolotl.Mesh.</Description>
+    <PackageTags>$(PackageTags);management;operations;definitions</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Axolotl\Axolotl.csproj" />
+  </ItemGroup>
+
+</Project>
