@@ -33,7 +33,6 @@ public static class OctoMapServiceCollectionExtensions
         });
         foreach (var mapping in mappingBuilder.Mappings)
         {
-            builder.Services.AddSingleton(mapping);
             builder.Services.AddSingleton<IOctoMapOperationMapping>(mapping);
         }
 

@@ -33,7 +33,6 @@ public static class CrabalidatorServiceCollectionExtensions
         });
         foreach (var validation in validationBuilder.Validations)
         {
-            builder.Services.AddSingleton(validation);
             builder.Services.AddSingleton<ICrabalidatorOperationValidation>(validation);
         }
 

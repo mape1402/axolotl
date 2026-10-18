@@ -7,7 +7,7 @@ The library keeps the application API small:
 - Code-first requests bind to operations with `[AxolotlOperation]`.
 - Definition-first calls execute an operation by name with a supplied payload.
 - Adapters execute the configured action through a specific protocol or capability.
-- Mapping and validation are extension points, not part of the first executable slice.
+- Storage, decoding, adapters, mapping, validation, observability, and management remain replaceable modules.
 
 ## Packages
 
@@ -18,28 +18,36 @@ Axolotl.Mesh is a microkernel. Install the core package, then add only the modul
 | `Axolotl.Mesh` | Operation engine, contracts, request registry, execution pipeline, and extension points. |
 | `Axolotl.Mesh.Configuration` | Configuration and environment-backed secret resolution. |
 | `Axolotl.Mesh.Yaml` | YAML operation definition loading. |
+| `Axolotl.Mesh.Storage.FileSystem` | File-backed raw operation definition storage. |
+| `Axolotl.Mesh.Storage.EntityFrameworkCore` | Provider-neutral Entity Framework Core definition storage. |
 | `Axolotl.Mesh.Http` | HTTP operation adapter. |
 | `Axolotl.Mesh.Soap` | SOAP operation adapter. |
+| `Axolotl.Mesh.ButterMorph` | Definition-first ButterMorph mapping and validation providers. Targets `net9.0` and `net10.0`. |
+| `Axolotl.Mesh.OctoMap` | Typed code-first OctoMap mapping provider. |
+| `Axolotl.Mesh.Crabalidator` | Typed code-first Crabalidator validation provider. |
+| `Axolotl.Mesh.Observability` | OpenTelemetry-compatible tracing and metrics observer. |
+| `Axolotl.Mesh.Management` | Definition listing, inspection, validation, persistence, and deletion service. |
+| `Axolotl.Mesh.WebUI` | Explicitly mapped browser UI and API for definition management and operation tests. |
 
 For an application that loads YAML definitions and executes HTTP operations:
 
 ```bash
 dotnet add package Axolotl.Mesh
-dotnet add package Axolotl.Mesh.Configuration
 dotnet add package Axolotl.Mesh.Yaml
+dotnet add package Axolotl.Mesh.Storage.FileSystem
 dotnet add package Axolotl.Mesh.Http
 ```
 
-Every package targets `net8.0`, `net9.0`, and `net10.0`. XML documentation files are generated for every target framework and are included in each NuGet package.
+Every package except the ButterMorph module targets `net8.0`, `net9.0`, and `net10.0`. XML documentation files are generated for every target framework and are included in each NuGet package.
 
 ## Current Scope
 
-This slice proves two operation paths:
+Axolotl supports two operation paths:
 
 1. A code-first operation.
 2. A definition-first operation.
 
-Both paths use the same executor and the same configured operation definitions. There are no mapping or validation documents in this slice; payloads pass through directly to the selected adapter.
+Both paths use the same executor, resolver, storage, decoder, compiler, adapter, and pipeline. Typed code remains typed at the public boundary; JSON is an internal representation used only between generic engine components.
 
 ## Composition
 
@@ -51,15 +59,38 @@ services
     .UseRequests(requests => requests
         .FromAssemblyContaining<CreateCustomerRequest>())
     .UseConfiguration(configuration)
-    .UseYamlOperations(yaml => yaml
-        .FromYamlFiles("operations/*.yaml"))
+    .UseYamlDefinitions()
+    .UseFileSystemStorage(storage => storage
+        .FromFiles("operations/*.yaml"))
     .UseHttp()
     .UseSoap();
 ```
 
-`UseHttp()` and `UseSoap()` only register capabilities. `UseYamlOperations()` supplies definitions but does not interpret adapter configuration. URLs, paths, endpoints, headers, auth, config values, and secret references belong in operation definitions or in the caller-provided execution context.
+`UseHttp()` and `UseSoap()` only register capabilities. `UseYamlDefinitions()` adds a decoder; `UseFileSystemStorage(...)` supplies raw documents. URLs, paths, endpoints, headers, auth, config values, and secret references belong in operation definitions or in the caller-provided execution context.
 
-The core package does not reference YAML, configuration, HTTP, SOAP, or any other concrete adapter. Custom operation providers, mappers, validators, template renderers, secret resolvers, and adapters plug into the same core abstractions.
+The core package does not reference YAML, configuration, storage engines, HTTP, SOAP, mapping engines, validation engines, or WebUI code. Custom stores, decoders, adapters, mappers, validators, template renderers, secret resolvers, and observers plug into the same core abstractions.
+
+## Definition Resolution
+
+The runtime path is deliberately narrow:
+
+`IOperationDefinitionStore -> IOperationDefinitionDecoder -> IOperationResolver -> IOperationCompiler -> IAxolotlOperationAdapter`
+
+The store owns raw content and revisions. The decoder owns a format such as YAML. The resolver caches only compiled operations and can be invalidated by management writes. The engine only dispatches compiled operations to their adapter.
+
+Use Entity Framework Core without committing Axolotl to a database provider:
+
+```csharp
+services.AddDbContext<OperationsDbContext>(options => options.UseSqlServer(connectionString));
+
+services
+    .AddAxolotl()
+    .UseYamlDefinitions()
+    .UseEntityFrameworkCoreStorage<OperationsDbContext>()
+    .UseHttp();
+```
+
+`OperationsDbContext` derives from `AxolotlOperationDbContext`. The application owns its provider, connection, migrations, and hosting choices.
 
 ## Code-First Execution
 
@@ -163,6 +194,66 @@ adapter:
   expectedStatusCodes: [200]
 ```
 
+## Mapping And Validation Providers
+
+Operation definitions select optional pipeline providers. The core never references the selected implementation.
+
+```yaml
+input:
+  validation:
+    id: customer-input
+    provider: buttermorph
+    dsl: |
+      validate {
+        assert gt($source.quantity, 0): "Quantity must be positive"
+      }
+
+mapping:
+  request:
+    id: customer-outbound
+    provider: buttermorph
+    dsl: |
+      target {
+        customerName: $source.name
+      }
+```
+
+For typed code-first pipelines, register explicit OctoMap and Crabalidator bindings. Their identifiers are referenced by the operation definition, while the source and destination types remain C# types:
+
+```csharp
+services.AddAxolotl()
+    .UseOctoMap(mappings => mappings
+        .Configure(registration => registration.AddProfile<CustomerProfile>())
+        .Map<CreateCustomerRequest, CrmCustomerRequest>("customer-outbound"))
+    .UseCrabalidator(validations => validations
+        .Configure(registration => registration.AddValidator<CreateCustomerRequestValidator>())
+        .Validate<CreateCustomerRequest>("customer-input"));
+```
+
+## Management And WebUI
+
+Management works against the same store and decoder contracts used by execution:
+
+```csharp
+services.AddAxolotl()
+    .UseYamlDefinitions()
+    .UseFileSystemStorage(storage => storage.FromFiles("operations/*.yaml"))
+    .UseManagement();
+```
+
+For an opt-in browser UI, add the WebUI module and explicitly map it. Host applications remain responsible for access control around this route.
+
+```csharp
+services.AddAxolotl()
+    .UseYamlDefinitions()
+    .UseFileSystemStorage(storage => storage.FromFiles("operations/*.yaml"))
+    .UseWebUi();
+
+app.MapAxolotlWebUi("/axolotl");
+```
+
+The UI lists, inspects, validates, saves, deletes, and tests operation definitions. The API sample maps it at `/axolotl/`.
+
 ## Samples
 
 The console sample executes a code-first operation through dependency injection:
@@ -176,6 +267,7 @@ The API sample exposes:
 - `POST /customers`: code-first request bound by `[AxolotlOperation]`.
 - `POST /orders`: definition-first HTTP execution by operation name.
 - `POST /customers/lookup-soap`: definition-first SOAP execution by operation name.
+- `/axolotl/`: definition management and operation test UI.
 
 ```bash
 dotnet run --project samples/Axolotl.Sample.Api/Axolotl.Sample.Api.csproj --configuration Release --framework net8.0 --urls http://localhost:5088
