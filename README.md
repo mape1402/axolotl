@@ -81,7 +81,7 @@ The store owns raw content and revisions. The decoder owns a format such as YAML
 Use Entity Framework Core without committing Axolotl to a database provider:
 
 ```csharp
-services.AddDbContext<OperationsDbContext>(options => options.UseSqlServer(connectionString));
+services.AddDbContextFactory<OperationsDbContext>(options => options.UseSqlServer(connectionString));
 
 services
     .AddAxolotl()

@@ -11,15 +11,15 @@ namespace Axolotl.Mesh.Storage.EntityFrameworkCore;
 public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOperationDefinitionStore
     where TDbContext : AxolotlOperationDbContext
 {
-    private readonly TDbContext dbContext;
+    private readonly IDbContextFactory<TDbContext> dbContextFactory;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EntityFrameworkOperationDefinitionStore{TDbContext}"/> class.
     /// </summary>
-    /// <param name="dbContext">The application-defined Axolotl database context.</param>
-    public EntityFrameworkOperationDefinitionStore(TDbContext dbContext)
+    /// <param name="dbContextFactory">The factory used to create short-lived application database contexts.</param>
+    public EntityFrameworkOperationDefinitionStore(IDbContextFactory<TDbContext> dbContextFactory)
     {
-        this.dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
+        this.dbContextFactory = dbContextFactory ?? throw new ArgumentNullException(nameof(dbContextFactory));
     }
 
     /// <inheritdoc />
@@ -27,6 +27,9 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
         OperationDefinitionFilter? filter = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        await using var dbContext = await dbContextFactory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
         var query = dbContext.OperationDefinitions
             .AsNoTracking()
             .OrderBy(definition => definition.Id)
@@ -47,6 +50,9 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Id);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Format);
 
+        await using var dbContext = await dbContextFactory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
         var existing = await dbContext.OperationDefinitions
             .SingleOrDefaultAsync(definition => definition.Id == request.Id, cancellationToken)
             .ConfigureAwait(false);
@@ -83,6 +89,9 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
+        await using var dbContext = await dbContextFactory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
         var existing = await dbContext.OperationDefinitions
             .SingleOrDefaultAsync(definition => definition.Id == id, cancellationToken)
             .ConfigureAwait(false);

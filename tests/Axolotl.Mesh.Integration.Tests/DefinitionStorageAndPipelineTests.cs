@@ -7,7 +7,9 @@ using Axolotl.Mesh.DependencyInjection;
 using Axolotl.Mesh.Management;
 using Axolotl.Mesh.OctoMap.DependencyInjection;
 using Axolotl.Mesh.Observability;
+using Axolotl.Mesh.Observability.DependencyInjection;
 using Axolotl.Mesh.Storage.EntityFrameworkCore;
+using Axolotl.Mesh.Storage.EntityFrameworkCore.DependencyInjection;
 using Axolotl.Mesh.Storage.FileSystem;
 using Axolotl.Mesh.Storage.FileSystem.DependencyInjection;
 using Axolotl.Mesh.Yaml;
@@ -15,6 +17,7 @@ using Crabalidator;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OctoMap;
@@ -29,6 +32,31 @@ namespace Axolotl.Mesh.Integration.Tests;
 [TestClass]
 public sealed class DefinitionStorageAndPipelineTests
 {
+    /// <summary>
+    /// Verifies optional observability and Entity Framework Core modules compose with singleton engine services.
+    /// </summary>
+    [TestMethod]
+    public void OptionalModuleRegistrationsUseCompatibleServiceLifetimes()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddPooledDbContextFactory<TestOperationDbContext>(options =>
+            options.UseSqlite("Data Source=axolotl-registration.db"));
+        services
+            .AddAxolotl()
+            .UseObservability()
+            .UseEntityFrameworkCoreStorage<TestOperationDbContext>();
+
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+
+        Assert.IsInstanceOfType<EntityFrameworkOperationDefinitionStore<TestOperationDbContext>>(
+            provider.GetRequiredService<IOperationDefinitionStore>());
+        Assert.IsNotNull(provider.GetRequiredService<IOperationExecutionObserver>());
+    }
+
     /// <summary>
     /// Verifies that a file system store resolves, caches, invalidates, and manages YAML definitions.
     /// </summary>
@@ -53,6 +81,26 @@ public sealed class DefinitionStorageAndPipelineTests
                 decoders,
                 new DefaultOperationCompiler(),
                 resolver);
+            Assert.ThrowsException<ArgumentNullException>(() => new OperationDefinitionManagementService(
+                null!,
+                decoders,
+                new DefaultOperationCompiler(),
+                resolver));
+            Assert.ThrowsException<ArgumentNullException>(() => new OperationDefinitionManagementService(
+                store,
+                null!,
+                new DefaultOperationCompiler(),
+                resolver));
+            Assert.ThrowsException<ArgumentNullException>(() => new OperationDefinitionManagementService(
+                store,
+                decoders,
+                null!,
+                resolver));
+            Assert.ThrowsException<ArgumentNullException>(() => new OperationDefinitionManagementService(
+                store,
+                decoders,
+                new DefaultOperationCompiler(),
+                null!));
 
             var saved = await management.SaveAsync(new OperationDefinitionWriteRequest
             {
@@ -70,6 +118,12 @@ public sealed class DefinitionStorageAndPipelineTests
                 Format = "unknown",
                 Content = "content"
             });
+            var invalidYaml = await management.ValidateAsync(new OperationDefinitionWriteRequest
+            {
+                Id = "invalid.yaml",
+                Format = OperationDefinitionFormat.Yaml,
+                Content = "key: ["
+            });
 
             Assert.IsTrue(saved.Summary.IsValid);
             Assert.IsNotNull(cached);
@@ -77,6 +131,11 @@ public sealed class DefinitionStorageAndPipelineTests
             Assert.AreEqual(1, listed.Count);
             Assert.IsNotNull(inspected);
             Assert.IsFalse(invalid.IsValid);
+            Assert.IsFalse(invalidYaml.IsValid);
+            Assert.IsNull(await management.GetAsync("missing"));
+            await Assert.ThrowsExceptionAsync<ArgumentException>(async () => await management.GetAsync(" "));
+            await Assert.ThrowsExceptionAsync<ArgumentNullException>(async () => await management.SaveAsync(null!));
+            Assert.ThrowsException<ArgumentNullException>(() => management.ValidateAsync(null!));
 
             await management.SaveAsync(new OperationDefinitionWriteRequest
             {
@@ -90,6 +149,7 @@ public sealed class DefinitionStorageAndPipelineTests
             Assert.AreEqual("soap", refreshed?.Kind);
             Assert.IsTrue(deleted);
             Assert.IsFalse(await management.DeleteAsync(saved.Definition.Id));
+            await Assert.ThrowsExceptionAsync<ArgumentException>(async () => await management.DeleteAsync(" "));
             Assert.ThrowsException<InvalidOperationException>(() => store.UpsertAsync(new OperationDefinitionWriteRequest
             {
                 Id = "..\\outside.yaml",
@@ -118,7 +178,8 @@ public sealed class DefinitionStorageAndPipelineTests
             await using (var context = new TestOperationDbContext(options))
             {
                 await context.Database.EnsureCreatedAsync();
-                var store = new EntityFrameworkOperationDefinitionStore<TestOperationDbContext>(context);
+                var store = new EntityFrameworkOperationDefinitionStore<TestOperationDbContext>(
+                    new PooledDbContextFactory<TestOperationDbContext>(options));
 
                 var first = await store.UpsertAsync(new OperationDefinitionWriteRequest
                 {
@@ -308,16 +369,24 @@ public sealed class DefinitionStorageAndPipelineTests
                 content = CreateYaml("web.operation", "http")
             });
             var list = await client.GetStringAsync("/axolotl/api/definitions");
+            var definition = await client.GetAsync("/axolotl/api/definitions/web.yaml");
+            var missingDefinition = await client.GetAsync("/axolotl/api/definitions/missing.yaml");
             var execute = await client.PostAsJsonAsync("/axolotl/api/execute", new
             {
                 operationKey = "web.operation",
                 payload = new { id = "1" }
             });
+            var delete = await client.DeleteAsync("/axolotl/api/definitions/web.yaml");
+            var missingDelete = await client.DeleteAsync("/axolotl/api/definitions/web.yaml");
 
             Assert.IsTrue(page.Contains("Axolotl Operations", StringComparison.Ordinal));
             Assert.IsTrue(put.IsSuccessStatusCode);
             Assert.IsTrue(list.Contains("web.operation", StringComparison.Ordinal));
+            Assert.IsTrue(definition.IsSuccessStatusCode);
+            Assert.AreEqual(System.Net.HttpStatusCode.NotFound, missingDefinition.StatusCode);
             Assert.IsTrue(execute.IsSuccessStatusCode);
+            Assert.AreEqual(System.Net.HttpStatusCode.NoContent, delete.StatusCode);
+            Assert.AreEqual(System.Net.HttpStatusCode.NotFound, missingDelete.StatusCode);
             await application.StopAsync();
         }
         finally

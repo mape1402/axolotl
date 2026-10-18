@@ -445,6 +445,16 @@ public sealed class CoreAndDefinitionCoverageTests
         Assert.AreEqual("${config:Section:Value}", JsonSerializer.Deserialize<SecretReference>("{\"expression\":\"${config:Section:Value}\"}", AxolotlJson.Options)?.Expression);
         Assert.ThrowsException<JsonException>(() => JsonSerializer.Deserialize<SecretReference>("{}", AxolotlJson.Options));
         Assert.ThrowsException<JsonException>(() => JsonSerializer.Deserialize<SecretReference>("42", AxolotlJson.Options));
+
+        var emptyResolver = EmptySecretResolver.Instance;
+        Assert.IsNull(await emptyResolver.ResolveAsync(SecretReference.Parse("${env.VALUE}"), new OperationExecutionContext(), CancellationToken.None));
+        await Assert.ThrowsExceptionAsync<ArgumentNullException>(async () => await emptyResolver.ResolveAsync(null!, new OperationExecutionContext(), CancellationToken.None));
+        await Assert.ThrowsExceptionAsync<ArgumentNullException>(async () => await emptyResolver.ResolveAsync(SecretReference.Parse("${env.VALUE}"), null!, CancellationToken.None));
+
+        var capability = new AdapterCapability { Name = "test", Version = "1.0" };
+        Assert.AreEqual("test", capability.Name);
+        Assert.AreEqual("1.0", capability.Version);
+        Assert.AreNotEqual(OperationChecksum.Compute(new[] { 1, 2 }), OperationChecksum.Compute(new[] { 2, 1 }));
     }
 
     private static OperationVersion CreateVersion()

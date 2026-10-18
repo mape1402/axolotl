@@ -36,7 +36,7 @@ public sealed class FileSystemOperationDefinitionStore : IOperationDefinitionSto
             var file = new FileInfo(filePath);
             yield return new StoredOperationDefinition
             {
-                Id = filePath,
+                Id = ResolveDefinitionId(filePath),
                 Format = ResolveFormat(file.Extension),
                 Content = content,
                 Revision = file.LastWriteTimeUtc.Ticks,
@@ -70,7 +70,7 @@ public sealed class FileSystemOperationDefinitionStore : IOperationDefinitionSto
 
         return new StoredOperationDefinition
         {
-            Id = path,
+            Id = ResolveDefinitionId(path),
             Format = request.Format,
             Content = request.Content,
             Revision = file.LastWriteTimeUtc.Ticks,
@@ -143,5 +143,11 @@ public sealed class FileSystemOperationDefinitionStore : IOperationDefinitionSto
             extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase)
             ? OperationDefinitionFormat.Yaml
             : extension.TrimStart('.');
+    }
+
+    private string ResolveDefinitionId(string path)
+    {
+        var root = Path.GetFullPath(options.RootDirectory);
+        return Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
     }
 }
