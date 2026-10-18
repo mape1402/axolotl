@@ -44,7 +44,7 @@ Axolotl.Mesh is a modular .NET operation-execution library. This completed roadm
 - Added storage-agnostic read, write, and deletion contracts for raw definitions.
 - Added the compiled-operation resolver with decoder selection, revision-aware caching, and invalidation.
 - Added the file-system storage module and provider-neutral Entity Framework Core storage module.
-- Ensured the Entity Framework Core module uses `IDbContextFactory<TDbContext>` so singleton engine services never capture a scoped context.
+- Ensured the Entity Framework Core module creates short-lived Axolotl-owned contexts so singleton engine services never capture a scoped context or modify the host context model.
 
 ## Iteration 5: HTTP Adapter
 

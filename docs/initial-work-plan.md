@@ -34,7 +34,7 @@ No optional module is referenced by the core package, and adapter modules never 
 - Definitions store references to secrets, never resolved secret values.
 - Diagnostics are redacted before they reach callers or observers.
 - The resolver caches compiled operations and invalidates them after managed writes or deletes.
-- Entity Framework Core storage creates short-lived contexts through `IDbContextFactory<TDbContext>`.
+- Entity Framework Core storage creates short-lived Axolotl-owned contexts from the provider configuration registered for the host context. The host context does not inherit from an Axolotl context or contain Axolotl entities.
 - The public execution API is typed where application code is typed; generic payload handling is confined to the engine boundary.
 - Request discovery occurs during service registration rather than through per-execution reflection.
 

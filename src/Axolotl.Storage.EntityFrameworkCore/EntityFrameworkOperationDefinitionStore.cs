@@ -4,21 +4,24 @@ using Microsoft.EntityFrameworkCore;
 namespace Axolotl.Mesh.Storage.EntityFrameworkCore;
 
 /// <summary>
-/// Stores raw operation definitions through Entity Framework Core.
+/// Stores raw operation definitions through the Axolotl Entity Framework Core context.
 /// </summary>
-/// <typeparam name="TDbContext">The application-defined Axolotl database context type.</typeparam>
-public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOperationDefinitionStore
-    where TDbContext : AxolotlOperationDbContext
+public sealed class EntityFrameworkOperationDefinitionStore : IOperationDefinitionStore
 {
-    private readonly IDbContextFactory<TDbContext> dbContextFactory;
+    private readonly IDbContextFactory<AxolotlDbContext> dbContextFactory;
+    private readonly AxolotlEntityFrameworkStorageOptions storageOptions;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="EntityFrameworkOperationDefinitionStore{TDbContext}"/> class.
+    /// Initializes a new instance of the <see cref="EntityFrameworkOperationDefinitionStore"/> class.
     /// </summary>
-    /// <param name="dbContextFactory">The factory used to create short-lived application database contexts.</param>
-    public EntityFrameworkOperationDefinitionStore(IDbContextFactory<TDbContext> dbContextFactory)
+    /// <param name="dbContextFactory">The factory used to create short-lived Axolotl database contexts.</param>
+    /// <param name="storageOptions">The configured Axolotl storage options.</param>
+    public EntityFrameworkOperationDefinitionStore(
+        IDbContextFactory<AxolotlDbContext> dbContextFactory,
+        AxolotlEntityFrameworkStorageOptions storageOptions)
     {
         this.dbContextFactory = dbContextFactory ?? throw new ArgumentNullException(nameof(dbContextFactory));
+        this.storageOptions = storageOptions ?? throw new ArgumentNullException(nameof(storageOptions));
     }
 
     /// <inheritdoc />
@@ -27,32 +30,6 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
         CancellationToken cancellationToken = default)
     {
         return EnumerateAsync(LoadDefinitionsAsync(filter, cancellationToken));
-    }
-
-    private async Task<StoredOperationDefinition[]> LoadDefinitionsAsync(
-        OperationDefinitionFilter? filter,
-        CancellationToken cancellationToken)
-    {
-        _ = filter;
-        await using var dbContext = await dbContextFactory
-            .CreateDbContextAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var definitions = await dbContext.OperationDefinitions
-            .AsNoTracking()
-            .OrderBy(definition => definition.Id)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        return [.. definitions.Select(ToStoredDefinition)];
-    }
-
-    private static async IAsyncEnumerable<StoredOperationDefinition> EnumerateAsync(
-        Task<StoredOperationDefinition[]> definitionsTask)
-    {
-        foreach (var definition in await definitionsTask.ConfigureAwait(false))
-        {
-            yield return definition;
-        }
     }
 
     /// <inheritdoc />
@@ -68,7 +45,7 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
             .CreateDbContextAsync(cancellationToken)
             .ConfigureAwait(false);
         var existing = await dbContext.OperationDefinitions
-            .SingleOrDefaultAsync(definition => definition.Id == request.Id, cancellationToken)
+            .SingleOrDefaultAsync(definition => definition.DefinitionKey == request.Id, cancellationToken)
             .ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
 
@@ -76,7 +53,8 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
         {
             existing = new OperationDefinitionEntity
             {
-                Id = request.Id,
+                Id = storageOptions.IdFactory.Create(),
+                DefinitionKey = request.Id,
                 Format = request.Format,
                 Content = request.Content,
                 Revision = 1,
@@ -107,7 +85,7 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
             .CreateDbContextAsync(cancellationToken)
             .ConfigureAwait(false);
         var existing = await dbContext.OperationDefinitions
-            .SingleOrDefaultAsync(definition => definition.Id == id, cancellationToken)
+            .SingleOrDefaultAsync(definition => definition.DefinitionKey == id, cancellationToken)
             .ConfigureAwait(false);
         if (existing is null)
         {
@@ -119,11 +97,41 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
         return true;
     }
 
+    private async Task<StoredOperationDefinition[]> LoadDefinitionsAsync(
+        OperationDefinitionFilter? filter,
+        CancellationToken cancellationToken)
+    {
+        await using var dbContext = await dbContextFactory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
+        IQueryable<OperationDefinitionEntity> query = dbContext.OperationDefinitions.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(filter?.OperationKey))
+        {
+            query = query.Where(definition => definition.DefinitionKey == filter.OperationKey);
+        }
+
+        var definitions = await query
+            .OrderBy(definition => definition.DefinitionKey)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return [.. definitions.Select(ToStoredDefinition)];
+    }
+
+    private static async IAsyncEnumerable<StoredOperationDefinition> EnumerateAsync(
+        Task<StoredOperationDefinition[]> definitionsTask)
+    {
+        foreach (var definition in await definitionsTask.ConfigureAwait(false))
+        {
+            yield return definition;
+        }
+    }
+
     private static StoredOperationDefinition ToStoredDefinition(OperationDefinitionEntity entity)
     {
         return new StoredOperationDefinition
         {
-            Id = entity.Id,
+            Id = entity.DefinitionKey,
             Format = entity.Format,
             Content = entity.Content,
             Revision = entity.Revision,

@@ -39,12 +39,15 @@ public sealed class DefinitionStorageAndPipelineTests
     public void OptionalModuleRegistrationsUseCompatibleServiceLifetimes()
     {
         IServiceCollection services = new ServiceCollection();
-        services.AddPooledDbContextFactory<TestOperationDbContext>(options =>
+        services.AddPooledDbContextFactory<TestHostDbContext>(options =>
             options.UseSqlite("Data Source=axolotl-registration.db"));
-        services
+        var axolotl = services
             .AddAxolotl()
             .UseObservability()
-            .UseEntityFrameworkCoreStorage<TestOperationDbContext>();
+            .UseEntityFrameworkStorage<TestHostDbContext>();
+
+        Assert.ThrowsException<InvalidOperationException>(() => axolotl.UseFileSystemStorage(storage =>
+            storage.InDirectory(Path.GetTempPath())));
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -52,9 +55,11 @@ public sealed class DefinitionStorageAndPipelineTests
             ValidateScopes = true
         });
 
-        Assert.IsInstanceOfType<EntityFrameworkOperationDefinitionStore<TestOperationDbContext>>(
+        Assert.IsInstanceOfType<EntityFrameworkOperationDefinitionStore>(
             provider.GetRequiredService<IOperationDefinitionStore>());
         Assert.IsNotNull(provider.GetRequiredService<IOperationExecutionObserver>());
+        Assert.IsFalse(typeof(AxolotlDbContext).IsAbstract);
+        Assert.IsFalse(typeof(AxolotlDbContext).IsSealed);
     }
 
     /// <summary>
@@ -172,46 +177,74 @@ public sealed class DefinitionStorageAndPipelineTests
         var databasePath = Path.Combine(Path.GetTempPath(), $"axolotl-{Guid.NewGuid():N}.db");
         try
         {
-            var options = new DbContextOptionsBuilder<TestOperationDbContext>()
-                .UseSqlite($"Data Source={databasePath};Pooling=False")
-                .Options;
-            await using (var context = new TestOperationDbContext(options))
+            IServiceCollection services = new ServiceCollection();
+            services.AddPooledDbContextFactory<TestHostDbContext>(options =>
+                options.UseSqlite($"Data Source={databasePath};Pooling=False"));
+            services
+                .AddAxolotl()
+                .UseEntityFrameworkStorage<TestHostDbContext>(ef => ef.Entity(entity =>
+                    entity.ToTable("AxolotlDefinitions")));
+            await using var provider = services.BuildServiceProvider();
+            var hostFactory = provider.GetRequiredService<IDbContextFactory<TestHostDbContext>>();
+            await using (var hostContext = await hostFactory.CreateDbContextAsync())
+            {
+                Assert.IsNull(hostContext.Model.FindEntityType(typeof(OperationDefinitionEntity)));
+            }
+
+            var contextFactory = provider.GetRequiredService<IDbContextFactory<AxolotlDbContext>>();
+            await using (var context = await contextFactory.CreateDbContextAsync())
             {
                 await context.Database.EnsureCreatedAsync();
-                var store = new EntityFrameworkOperationDefinitionStore<TestOperationDbContext>(
-                    new PooledDbContextFactory<TestOperationDbContext>(options));
+                Assert.AreEqual("AxolotlDefinitions", context.Model
+                    .FindEntityType(typeof(OperationDefinitionEntity))!
+                    .GetTableName());
+            }
 
-                Assert.AreEqual(0, (await ToListAsync(store.ReadAsync())).Count);
+            var store = provider.GetRequiredService<IOperationDefinitionStore>();
+            Assert.AreEqual(0, (await ToListAsync(store.ReadAsync())).Count);
 
-                var first = await store.UpsertAsync(new OperationDefinitionWriteRequest
-                {
-                    Id = "customer-definition",
-                    Format = OperationDefinitionFormat.Yaml,
-                    Content = CreateYaml("customers.create", "http"),
-                    Metadata = new Dictionary<string, string> { ["owner"] = "tests" }
-                });
-                var second = await store.UpsertAsync(new OperationDefinitionWriteRequest
-                {
-                    Id = "customer-definition",
-                    Format = OperationDefinitionFormat.Yaml,
-                    Content = CreateYaml("customers.create", "soap")
-                });
-                var definitions = await ToListAsync(store.ReadAsync());
+            var first = await store.UpsertAsync(new OperationDefinitionWriteRequest
+            {
+                Id = "customers.create",
+                Format = OperationDefinitionFormat.Yaml,
+                Content = CreateYaml("customers.create", "http"),
+                Metadata = new Dictionary<string, string> { ["owner"] = "tests" }
+            });
+            var second = await store.UpsertAsync(new OperationDefinitionWriteRequest
+            {
+                Id = "customers.create",
+                Format = OperationDefinitionFormat.Yaml,
+                Content = CreateYaml("customers.create", "soap")
+            });
+            var definitions = await ToListAsync(store.ReadAsync());
+            var filteredDefinitions = await ToListAsync(store.ReadAsync(new OperationDefinitionFilter
+            {
+                OperationKey = "customers.create"
+            }));
+            var whitespaceFilteredDefinitions = await ToListAsync(store.ReadAsync(new OperationDefinitionFilter
+            {
+                OperationKey = " "
+            }));
 
-                Assert.AreEqual(1L, first.Revision);
-                Assert.AreEqual(2L, second.Revision);
-                Assert.AreEqual("soap", definitions.Single().Content.Contains("kind: soap", StringComparison.Ordinal) ? "soap" : "http");
-                using var cancellation = new CancellationTokenSource();
-                await cancellation.CancelAsync();
-                await Assert.ThrowsExceptionAsync<TaskCanceledException>(async () =>
-                    await ToListAsync(store.ReadAsync(cancellationToken: cancellation.Token)));
-                Assert.IsTrue(await store.DeleteAsync("customer-definition"));
-                Assert.IsFalse(await store.DeleteAsync("customer-definition"));
-                Assert.AreEqual(0, (await ToListAsync(store.ReadAsync())).Count);
+            Assert.AreEqual(1L, first.Revision);
+            Assert.AreEqual(2L, second.Revision);
+            Assert.AreEqual("soap", definitions.Single().Content.Contains("kind: soap", StringComparison.Ordinal) ? "soap" : "http");
+            Assert.AreEqual(1, filteredDefinitions.Count);
+            Assert.AreEqual(1, whitespaceFilteredDefinitions.Count);
+            using var cancellation = new CancellationTokenSource();
+            await cancellation.CancelAsync();
+            await Assert.ThrowsExceptionAsync<OperationCanceledException>(async () =>
+                await ToListAsync(store.ReadAsync(cancellationToken: cancellation.Token)));
+            Assert.IsTrue(await store.DeleteAsync("customers.create"));
+            Assert.IsFalse(await store.DeleteAsync("customers.create"));
+            Assert.AreEqual(0, (await ToListAsync(store.ReadAsync())).Count);
 
+            await using (var context = await contextFactory.CreateDbContextAsync())
+            {
                 context.OperationDefinitions.Add(new OperationDefinitionEntity
                 {
-                    Id = "legacy-definition",
+                    Id = new OperationDefinitionId("01JESBKNB9HHMX9P1F4FDTQH7C"),
+                    DefinitionKey = "legacy.operation",
                     Format = OperationDefinitionFormat.Yaml,
                     Content = CreateYaml("legacy.operation", "http"),
                     Revision = 1,
@@ -219,9 +252,10 @@ public sealed class DefinitionStorageAndPipelineTests
                     MetadataJson = "null"
                 });
                 await context.SaveChangesAsync();
-                var legacy = (await ToListAsync(store.ReadAsync())).Single();
-                Assert.AreEqual(0, legacy.Metadata.Count);
             }
+
+            var legacy = (await ToListAsync(store.ReadAsync())).Single();
+            Assert.AreEqual(0, legacy.Metadata.Count);
         }
         finally
         {
@@ -238,7 +272,9 @@ public sealed class DefinitionStorageAndPipelineTests
     [TestMethod]
     public async Task DefinitionStoresHandleBoundaryConfiguration()
     {
-        Assert.ThrowsException<ArgumentNullException>(() => new EntityFrameworkOperationDefinitionStore<TestOperationDbContext>(null!));
+        Assert.ThrowsException<ArgumentNullException>(() => new EntityFrameworkOperationDefinitionStore(null!, new AxolotlEntityFrameworkStorageOptions()));
+        Assert.ThrowsException<ArgumentNullException>(() => new EntityFrameworkOperationDefinitionStore(
+            new ThrowingDbContextFactory(), null!));
         Assert.ThrowsException<ArgumentNullException>(() => new FileSystemOperationDefinitionStore(null!));
         Assert.ThrowsException<ArgumentNullException>(() => new FileSystemOperationDefinitionStoreBuilder(null!));
 
@@ -506,12 +542,20 @@ public sealed class DefinitionStorageAndPipelineTests
         return values;
     }
 
-    private sealed class TestOperationDbContext : AxolotlOperationDbContext
+    private sealed class TestHostDbContext : DbContext
     {
-        public TestOperationDbContext(DbContextOptions<TestOperationDbContext> options)
+        public TestHostDbContext(DbContextOptions<TestHostDbContext> options)
             : base(options)
         {
         }
+    }
+
+    private sealed class ThrowingDbContextFactory : IDbContextFactory<AxolotlDbContext>
+    {
+        public AxolotlDbContext CreateDbContext() => throw new NotSupportedException();
+
+        public Task<AxolotlDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     /// <summary>

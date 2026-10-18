@@ -78,7 +78,7 @@ The runtime path is deliberately narrow:
 
 The store owns raw content and revisions. The decoder owns a format such as YAML. The resolver caches only compiled operations and can be invalidated by management writes. The engine only dispatches compiled operations to their adapter.
 
-Use Entity Framework Core without committing Axolotl to a database provider:
+Use Entity Framework Core without coupling operation definitions to the host context model:
 
 ```csharp
 services.AddDbContextFactory<OperationsDbContext>(options => options.UseSqlServer(connectionString));
@@ -86,11 +86,19 @@ services.AddDbContextFactory<OperationsDbContext>(options => options.UseSqlServe
 services
     .AddAxolotl()
     .UseYamlDefinitions()
-    .UseEntityFrameworkCoreStorage<OperationsDbContext>()
+    .UseEntityFrameworkStorage<OperationsDbContext>(ef =>
+    {
+        ef.Entity(entity =>
+        {
+            // Apply provider-specific mapping here.
+        });
+    })
     .UseHttp();
 ```
 
-`OperationsDbContext` derives from `AxolotlOperationDbContext`. The application owns its provider, connection, migrations, and hosting choices.
+`OperationsDbContext` is an ordinary application `DbContext`; it does not derive from an Axolotl type and does not expose Axolotl entities. Axolotl uses its own `AxolotlDbContext`, initialized with the provider configuration supplied by the host context. The `ef.Entity(...)` callback configures only Axolotl's persisted definition entity, so it can use Mongo collection mapping, relational tables, indexes, or other provider-specific APIs without making the storage module relational.
+
+Each persisted record contains exactly one operation definition. The default persistent Id is an Axolotl-generated ULID stored through EF as a 16-byte binary value. The logical definition key is separate from that persistent Id and is the value used to resolve an operation. Register exactly one definition storage module for an Axolotl engine instance; registering a second storage fails during composition.
 
 ## Code-First Execution
 
