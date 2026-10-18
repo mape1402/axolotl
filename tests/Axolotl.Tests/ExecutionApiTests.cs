@@ -5,6 +5,7 @@ using Axolotl.Mesh;
 using Axolotl.Mesh.Configuration;
 using Axolotl.Mesh.DependencyInjection;
 using Axolotl.Mesh.Soap;
+using Axolotl.Mesh.Storage.FileSystem.DependencyInjection;
 using Axolotl.Mesh.Yaml;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -170,8 +171,9 @@ public sealed class ExecutionApiTests
             .UseRequests(requests => requests
                 .FromAssemblyContaining<CreateCustomerRequest>())
             .UseConfiguration(configuration)
-            .UseYamlOperations(yaml => yaml
-                .FromConfiguration(configuration, "Axolotl:Operations"))
+            .UseYamlDefinitions()
+            .UseFileSystemStorage(storage => storage
+                .FromFiles(Path.Combine(operationDirectory, "*.yaml")))
             .UseHttp(http =>
                 http.HttpClient.ConfigurePrimaryHttpMessageHandler(serviceProvider =>
                     serviceProvider.GetRequiredService<CapturingHttpMessageHandler>()));

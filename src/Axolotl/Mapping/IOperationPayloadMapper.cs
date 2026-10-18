@@ -6,6 +6,11 @@ namespace Axolotl.Mesh;
 public interface IOperationPayloadMapper
 {
     /// <summary>
+    /// Gets the provider identifier resolved by the mapping pipeline.
+    /// </summary>
+    string Provider => "default";
+
+    /// <summary>
     /// Maps a payload for the requested execution stage.
     /// </summary>
     /// <param name="request">The mapping request.</param>

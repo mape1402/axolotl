@@ -1,4 +1,5 @@
 using Axolotl.Mesh.DependencyInjection;
+using Axolotl.Mesh.Storage.FileSystem.DependencyInjection;
 using Axolotl.Sample.Api;
 using Axolotl.Mesh;
 using System.Text.Json.Nodes;
@@ -14,8 +15,10 @@ builder.Services
     .UseRequests(requests => requests
         .FromAssemblyContaining<CreateCustomerRequest>())
     .UseConfiguration(builder.Configuration)
-    .UseYamlOperations(yaml => yaml
-        .FromConfiguration(builder.Configuration, "Axolotl:Operations"))
+    .UseYamlDefinitions()
+    .UseFileSystemStorage(storage => storage
+        .InDirectory(builder.Environment.ContentRootPath)
+        .FromFiles(builder.Configuration.GetSection("Axolotl:Operations:YamlFiles").Get<string[]>() ?? []))
     .UseHttp()
     .UseSoap();
 

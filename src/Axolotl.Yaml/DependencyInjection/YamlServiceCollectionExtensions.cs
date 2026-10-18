@@ -5,15 +5,28 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Axolotl.Mesh.DependencyInjection;
 
 /// <summary>
-/// Provides YAML operation source registration helpers for Axolotl.Mesh.
+/// Provides YAML operation definition registration helpers for Axolotl.Mesh.
 /// </summary>
 public static class YamlServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers YAML as the operation definition source.
+    /// Registers YAML as an operation definition format.
     /// </summary>
     /// <param name="builder">The Axolotl builder.</param>
-    /// <param name="configureYaml">The YAML source configuration callback.</param>
+    /// <returns>The same builder for chaining.</returns>
+    public static IAxolotlBuilder UseYamlDefinitions(this IAxolotlBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Services.TryAddSingleton<IOperationYamlLoader, OperationYamlLoader>();
+        return builder.UseOperationDefinitionDecoder<YamlOperationDefinitionDecoder>();
+    }
+
+    /// <summary>
+    /// Registers YAML as an operation definition format and configures legacy YAML file options.
+    /// </summary>
+    /// <param name="builder">The Axolotl builder.</param>
+    /// <param name="configureYaml">The legacy YAML file configuration callback.</param>
     /// <returns>The same builder for chaining.</returns>
     public static IAxolotlBuilder UseYamlOperations(
         this IAxolotlBuilder builder,
@@ -23,10 +36,8 @@ public static class YamlServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configureYaml);
 
         var options = GetOrAddOptions(builder.Services);
-        builder.Services.TryAddSingleton<IOperationYamlLoader, OperationYamlLoader>();
         configureYaml(new AxolotlYamlOperationsBuilder(options));
-
-        return builder.UseOperationProvider<YamlOperationProvider>();
+        return builder.UseYamlDefinitions();
     }
 
     private static YamlOperationProviderOptions GetOrAddOptions(IServiceCollection services)

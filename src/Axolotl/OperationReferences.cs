@@ -29,6 +29,11 @@ public sealed record OperationContractReference
 public sealed record OperationMappingReference
 {
     /// <summary>
+    /// Gets the mapping provider identifier.
+    /// </summary>
+    public string Provider { get; init; } = "default";
+
+    /// <summary>
     /// Gets the mapping identifier.
     /// </summary>
     public required string Id { get; init; }
@@ -49,6 +54,11 @@ public sealed record OperationMappingReference
 /// </summary>
 public sealed record OperationValidationReference
 {
+    /// <summary>
+    /// Gets the validation provider identifier.
+    /// </summary>
+    public string Provider { get; init; } = "default";
+
     /// <summary>
     /// Gets the validation identifier.
     /// </summary>

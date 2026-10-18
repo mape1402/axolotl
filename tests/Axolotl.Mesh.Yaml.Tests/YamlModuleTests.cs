@@ -42,15 +42,15 @@ public sealed class YamlModuleTests
     }
 
     /// <summary>
-    /// Verifies that YAML source registration replaces the default operation provider.
+    /// Verifies that YAML registration adds a YAML definition decoder.
     /// </summary>
     [TestMethod]
-    public void UseYamlOperationsRegistersYamlOperationProvider()
+    public void UseYamlDefinitionsRegistersYamlOperationDefinitionDecoder()
     {
         IServiceCollection services = new ServiceCollection();
         services
             .AddAxolotl()
-            .UseYamlOperations(yaml => yaml.FromYamlFiles("operations/*.yaml"));
+            .UseYamlDefinitions();
 
         using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -58,10 +58,11 @@ public sealed class YamlModuleTests
             ValidateScopes = true
         });
 
-        var options = serviceProvider.GetRequiredService<YamlOperationProviderOptions>();
+        var decoder = serviceProvider
+            .GetServices<IOperationDefinitionDecoder>()
+            .Single();
 
-        Assert.IsInstanceOfType<YamlOperationProvider>(serviceProvider.GetRequiredService<IOperationProvider>());
+        Assert.IsInstanceOfType<YamlOperationDefinitionDecoder>(decoder);
         Assert.IsNotNull(serviceProvider.GetRequiredService<IOperationYamlLoader>());
-        Assert.AreEqual("operations/*.yaml", options.FilePatterns.Single());
     }
 }

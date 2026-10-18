@@ -18,6 +18,11 @@ public sealed record OperationExecutionRequest
     public JsonNode? Input { get; init; }
 
     /// <summary>
+    /// Gets the original typed input model when execution started through the proxy API.
+    /// </summary>
+    public object? InputModel { get; init; }
+
+    /// <summary>
     /// Gets the per-call execution context.
     /// </summary>
     public OperationExecutionContext Context { get; init; } = new();
