@@ -1,216 +1,107 @@
-# Iteration Roadmap
+# Delivery Roadmap
 
-This roadmap keeps Axolotl.Mesh scoped as a .NET library. The goal is to move faster by slicing work into small, testable iterations that can be reviewed independently.
+Axolotl.Mesh is a modular .NET operation-execution library. This completed roadmap records the ten implementation iterations that form the current package set. It is deliberately technology-neutral at the core: protocols, storage, mapping, validation, observability, and user interfaces are opt-in modules.
 
-Status: implemented on the `docs/library-first-iteration-0` branch.
+## Architecture Rules
 
-## Standing Rules
+- `Axolotl.Mesh` owns only execution contracts, compilation, dispatch, proxy APIs, policies, and extension points.
+- Operation definitions are raw documents until a decoder turns them into an `OperationVersion`.
+- The engine dispatches a compiled operation through an adapter selected by `kind`; it has no protocol-specific behavior.
+- Storage, decoders, adapters, mappers, validators, secret resolvers, and observers are replaceable dependency-injection services.
+- Typed public APIs remain typed. JSON is an internal interchange representation for generic execution only.
+- Every public API has XML documentation, and every package emits XML documentation files.
+- Definitions retain secret references only. Resolved secret values are redacted from errors and diagnostics.
 
-- Axolotl.Mesh remains a library package.
-- No hosting, visual management, gateway, broker, scheduling, or administrative ownership is added to the core package.
-- Every public type and public member must include XML documentation summaries.
-- The package must generate XML documentation files for every target framework.
-- Each iteration must include focused tests for the behavior it introduces.
-- Secret values must never be stored in definitions, compiled operations, diagnostics, or test fixtures.
-- The core package must not reference YAML, configuration, protocols, transports, or concrete adapter packages.
-- Adapter-specific behavior must stay behind adapter contracts and configuration types in separate modules.
-- Public APIs should be conservative until the first package contract is ready to stabilize.
+## Iteration 1: Core Contracts
 
-## Iteration 1: In-Process Execution Abstractions
+**Status:** Complete.
 
-Goal: define the smallest execution surface that can invoke an adapter from a compiled operation and return a normalized result.
+- Added operation definitions, compiled operations, execution contexts, results, errors, policies, capabilities, checksums, and redaction contracts.
+- Added compiler validation, deterministic checksum generation, required-capability discovery, and secret-reference discovery.
+- Added adapter, mapping, validation, template rendering, secret resolution, and observer abstractions.
 
-Status: implemented.
+## Iteration 2: Engine And Proxy API
 
-Deliverables:
+**Status:** Complete.
 
-- `IAxolotlExecutor` contract.
-- Operation execution request model that carries a compiled operation, input payload, and context.
-- Default executor skeleton that validates adapter kind, creates an adapter request, invokes the adapter, and maps adapter output into `OperationExecutionResult`.
-- Adapter registry abstraction or resolver function for locating adapters by kind.
-- Tests for successful execution, missing adapter, adapter validation failure, adapter execution failure, and cancellation.
+- Added the adapter-agnostic execution engine and normalized execution result model.
+- Added code-first request discovery through `IAxolotlRequest<TResponse>` and `AxolotlOperationAttribute`.
+- Added definition-first and typed proxy overloads with optional typed or untyped metadata.
+- Added retry, timeout, cancellation, mapping, validation, redaction, and observer pipeline behavior.
 
-Acceptance criteria:
+## Iteration 3: Definition Decoding
 
-- A compiled operation can be executed in-process through a fake adapter.
-- Missing or mismatched adapter kinds return a normalized failure result.
-- No HTTP-specific behavior is required for this iteration.
-- All new public APIs have XML summaries and are emitted in XML docs.
+**Status:** Complete.
 
-## Iteration 2: HTTP Adapter Execution
+- Added the `IOperationDefinitionDecoder` abstraction and decoder registry.
+- Added `Axolotl.Mesh.Yaml`, which translates YAML into neutral operation models without understanding adapter schemas.
+- Added definition validation diagnostics for malformed YAML and missing universal fields.
 
-Goal: implement the first real adapter while keeping HTTP isolated from the core operation model.
+## Iteration 4: Definition Storage And Resolution
 
-Status: implemented.
+**Status:** Complete.
 
-Deliverables:
+- Added storage-agnostic read, write, and deletion contracts for raw definitions.
+- Added the compiled-operation resolver with decoder selection, revision-aware caching, and invalidation.
+- Added the file-system storage module and provider-neutral Entity Framework Core storage module.
+- Ensured the Entity Framework Core module uses `IDbContextFactory<TDbContext>` so singleton engine services never capture a scoped context.
 
-- `HttpOperationAdapter`.
-- Request construction from `HttpAdapterConfiguration`.
-- Support for method, base URL, path, query parameters, headers, JSON body payload, and expected status codes.
-- Secret resolution for HTTP base URL and headers.
-- Timeout handling using `ExecutionPolicy`.
-- Normalized adapter result with status code, response body, response headers, elapsed time, and redacted diagnostics.
-- Tests using an in-memory or local HTTP handler.
+## Iteration 5: HTTP Adapter
 
-Acceptance criteria:
+**Status:** Complete.
 
-- The `customers.create` sample can execute against a local test handler.
-- Expected status codes produce success.
-- Unexpected status codes produce `UnexpectedStatusCode`.
-- Timeouts produce `Timeout`.
-- Secret values do not appear in operation models, compiled operations, results, or diagnostics.
+- Added an HTTP adapter as an optional module, with templated endpoints, query parameters, headers, bodies, authentication, response limits, expected-status handling, and redacted diagnostics.
+- Kept HTTP configuration entirely inside the HTTP module and operation definition.
 
-## Iteration 3: YAML Definition Source Module
+## Iteration 6: SOAP Adapter
 
-Goal: make YAML a supported authoring input without forcing YAML dependencies or adapter schemas into unrelated consumers.
+**Status:** Complete.
 
-Decision: YAML lives in `Axolotl.Mesh.Yaml`. It retains `kind` and the raw `adapter` object as neutral configuration; it does not switch on or validate concrete adapter kinds.
+- Added an optional SOAP 1.1 and SOAP 1.2 adapter module.
+- Added endpoint, action, namespace, envelope, authentication, status, body-limit, and fault handling within the SOAP boundary.
+- Preserved raw XML output so output transformation remains a pluggable mapping concern.
 
-Status: implemented.
+## Iteration 7: Mapping And Validation Providers
 
-Deliverables:
+**Status:** Complete.
 
-- `Axolotl.Mesh.Yaml` package with the YAML loader API for operation versions.
-- Mapping from `docs/samples/customers.create.yaml` into existing C# models.
-- Validation errors for malformed documents and missing universal fields.
-- Adapter-neutral preservation of arbitrary adapter configuration.
-- Tests for valid sample loading and invalid YAML diagnostics.
+- Added provider registries and mapping/validation references in operation definitions.
+- Added optional ButterMorph support for definition-driven transformations and validation.
+- Added optional OctoMap and Crabalidator support for typed code-first transformations and validation.
+- Kept all provider selections behind core contracts; applications install only the providers they need.
 
-Acceptance criteria:
+## Iteration 8: Observability And Diagnostics
 
-- The sample YAML loads into `OperationVersion`.
-- Loaded YAML compiles into `CompiledOperation`.
-- YAML parsing errors are structured and testable.
-- YAML can load an adapter kind that is not known to the YAML module.
+**Status:** Complete.
 
-## Iteration 4: Mapping And Validation Extension Points
+- Added an opt-in OpenTelemetry-compatible observer module for execution traces and metrics.
+- Hardened diagnostics, retry reporting, and redaction to prevent secret disclosure.
+- Added deterministic execution and failure tests for pipeline stages and policy behavior.
 
-Goal: add library-owned extension points for validation and payload transformation without choosing a mapping engine yet.
+## Iteration 9: Management And WebUI
 
-Status: implemented.
+**Status:** Complete.
 
-Deliverables:
+- Added a management module for listing, inspecting, validating, saving, deleting, and invalidating operation definitions.
+- Added an opt-in WebUI module that maps management and operation-test endpoints only when the host explicitly calls `MapAxolotlWebUi`.
+- Kept authorization, hosting, persistence choice, and business semantics under application ownership.
 
-- Input validation abstraction.
-- Output validation abstraction.
-- Request mapping abstraction.
-- Response mapping abstraction.
-- Pass-through default implementations.
-- Execution pipeline integration points.
-- Tests proving each extension point can alter or reject the operation flow.
+## Iteration 10: Delivery Hardening
 
-Acceptance criteria:
+**Status:** Complete.
 
-- The execution path supports validate-transform-execute-transform-validate.
-- Mapping and validation failures return stable error codes.
-- The default path remains usable without external Elysium integrations.
-- Integrations such as ButterMorph can be added later without changing core execution contracts.
+- Added console and API samples that compose modules through dependency injection.
+- Added package metadata, release automation, XML documentation generation, and NuGet packing checks.
+- Added complete line and branch coverage verification through `eng/verify-coverage.ps1` and the build workflow.
+- Verified builds, tests, samples, package output, and coverage before the final delivery commit.
 
-## Iteration 5: Policies, Redaction, And Diagnostics Hardening
+## Verification
 
-Goal: make failures predictable and safe before expanding adapter coverage.
+Run the full delivery gate from the repository root:
 
-Status: implemented.
+```powershell
+./eng/verify-coverage.ps1
+dotnet pack Axolotl.sln --configuration Release --no-build --output ./nupkgs
+```
 
-Decision: circuit breaker settings remain model-only in this slice. Retry and timeout behavior are executable now; circuit state management can be added later without changing the model.
-
-Deliverables:
-
-- Retry policy execution for retryable adapter failures.
-- Backoff strategy calculation with deterministic test hooks.
-- Circuit breaker model decision: model-only for now or executable behavior in this package.
-- Redaction service for headers, metadata, and JSON body paths.
-- Diagnostic model refinements for request, response, retry attempts, and elapsed time.
-- Tests for retries, retry exhaustion, redacted diagnostics, and non-retryable failures.
-
-Acceptance criteria:
-
-- Retry behavior is deterministic under tests.
-- Redacted fields are never returned in diagnostics.
-- Retry exhaustion returns `RetryExhausted`.
-- Public diagnostics are useful without leaking secrets.
-
-## Iteration 6: Package Readiness
-
-Goal: prepare the first usable prerelease package.
-
-Status: implemented.
-
-Deliverables:
-
-- Public API review.
-- README update with installed package usage.
-- Minimal quickstart for C# model execution.
-- Minimal quickstart for YAML loading if included.
-- Changelog entries grouped by iteration.
-- Package metadata review.
-- XML documentation verification as part of the package checklist.
-
-Acceptance criteria:
-
-- `dotnet build`, `dotnet test`, and `dotnet pack` pass.
-- The package includes XML docs for every target framework.
-- The README shows one complete in-process example.
-- The package is usable without any external infrastructure.
-- Remaining known limitations are documented.
-
-## Iteration 7: SOAP Adapter Capability
-
-Goal: add a second adapter capability so operation execution is not shaped only around HTTP REST calls.
-
-Status: implemented.
-
-Deliverables:
-
-- `SoapAdapterConfiguration` and `SoapOperationAdapter`.
-- SOAP 1.1 and SOAP 1.2 request construction through the existing adapter contract.
-- SOAP operation definitions that the YAML module preserves and the SOAP adapter interprets: endpoint, action, namespaces, envelope templates, auth, expected status codes, and body size limits.
-- Builder registration through `AddAxolotl().UseSoap(...)`.
-- Tests for envelope rendering, SOAP 1.1 headers, SOAP 1.2 content type, fault handling, YAML loading, validation, and dependency injection.
-- API sample endpoint that executes a SOAP definition-first operation.
-
-Acceptance criteria:
-
-- SOAP execution uses the same executor and operation provider path as other operation kinds.
-- SOAP-specific details stay inside the SOAP adapter configuration and implementation.
-- The response is returned as raw XML for this slice; XML mapping can be introduced later through extension points.
-- Public SOAP APIs have XML summaries and are emitted in XML docs.
-
-## Iteration 8: Microkernel Module Boundaries
-
-Goal: enforce Axolotl.Mesh as the core engine and keep all optional capabilities outside it.
-
-Status: implemented.
-
-Deliverables:
-
-- `Axolotl.Mesh` contains only engine contracts, execution, request discovery, templating, and extension points.
-- `Axolotl.Mesh.Configuration`, `Axolotl.Mesh.Yaml`, `Axolotl.Mesh.Http`, and `Axolotl.Mesh.Soap` are independently packable modules.
-- Builder chaining composes modules through `AddAxolotl().UseRequests(...).UseConfiguration(...).UseYamlOperations(...).UseHttp().UseSoap()`.
-- Adapter registration and template rendering dependencies are injected rather than reached through module-specific static paths.
-- Focused test projects cover the core and each optional module, with the existing suite retained for cross-module integration behavior.
-
-Acceptance criteria:
-
-- The core project has no references to configuration, YAML, HTTP, SOAP, or concrete adapter packages.
-- Each adapter module references the core only, never another adapter module.
-- YAML remains neutral when presented with a new adapter kind.
-- Build, tests, package generation, and both runnable samples succeed.
-
-## Faster Work Strategy
-
-To move faster without losing shape, keep iterations small and allow overlap only where contracts are already clear:
-
-- Iteration 1 must land before Iteration 2.
-- Iteration 2 and Iteration 3 can overlap after the executor request/result shape is stable.
-- Iteration 4 can start once Iteration 1 exposes clear extension points.
-- Iteration 5 should follow real HTTP execution so diagnostics are based on actual behavior.
-- Iteration 6 should remain last and should mostly package, document, and stabilize what already exists.
-
-Recommended commit cadence:
-
-- One commit for contracts.
-- One commit for implementation behavior.
-- One commit for tests and documentation updates when the change is large.
-- Keep commits smaller if public API review becomes difficult.
+The coverage gate excludes only compiler-generated `*.g.cs` files and fails unless line and branch coverage are both exactly 100%.
