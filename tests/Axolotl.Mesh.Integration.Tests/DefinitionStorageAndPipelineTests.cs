@@ -181,6 +181,8 @@ public sealed class DefinitionStorageAndPipelineTests
                 var store = new EntityFrameworkOperationDefinitionStore<TestOperationDbContext>(
                     new PooledDbContextFactory<TestOperationDbContext>(options));
 
+                Assert.AreEqual(0, (await ToListAsync(store.ReadAsync())).Count);
+
                 var first = await store.UpsertAsync(new OperationDefinitionWriteRequest
                 {
                     Id = "customer-definition",
@@ -199,8 +201,26 @@ public sealed class DefinitionStorageAndPipelineTests
                 Assert.AreEqual(1L, first.Revision);
                 Assert.AreEqual(2L, second.Revision);
                 Assert.AreEqual("soap", definitions.Single().Content.Contains("kind: soap", StringComparison.Ordinal) ? "soap" : "http");
+                using var cancellation = new CancellationTokenSource();
+                await cancellation.CancelAsync();
+                await Assert.ThrowsExceptionAsync<TaskCanceledException>(async () =>
+                    await ToListAsync(store.ReadAsync(cancellationToken: cancellation.Token)));
                 Assert.IsTrue(await store.DeleteAsync("customer-definition"));
                 Assert.IsFalse(await store.DeleteAsync("customer-definition"));
+                Assert.AreEqual(0, (await ToListAsync(store.ReadAsync())).Count);
+
+                context.OperationDefinitions.Add(new OperationDefinitionEntity
+                {
+                    Id = "legacy-definition",
+                    Format = OperationDefinitionFormat.Yaml,
+                    Content = CreateYaml("legacy.operation", "http"),
+                    Revision = 1,
+                    UpdatedAtUtc = DateTimeOffset.UtcNow,
+                    MetadataJson = "null"
+                });
+                await context.SaveChangesAsync();
+                var legacy = (await ToListAsync(store.ReadAsync())).Single();
+                Assert.AreEqual(0, legacy.Metadata.Count);
             }
         }
         finally
@@ -209,6 +229,60 @@ public sealed class DefinitionStorageAndPipelineTests
             {
                 File.Delete(databasePath);
             }
+        }
+    }
+
+    /// <summary>
+    /// Verifies definition store guards, file pattern de-duplication, relative identifiers, and format resolution.
+    /// </summary>
+    [TestMethod]
+    public async Task DefinitionStoresHandleBoundaryConfiguration()
+    {
+        Assert.ThrowsException<ArgumentNullException>(() => new EntityFrameworkOperationDefinitionStore<TestOperationDbContext>(null!));
+        Assert.ThrowsException<ArgumentNullException>(() => new FileSystemOperationDefinitionStore(null!));
+        Assert.ThrowsException<ArgumentNullException>(() => new FileSystemOperationDefinitionStoreBuilder(null!));
+
+        var directory = Directory.CreateTempSubdirectory("axolotl-storage-boundary-");
+        try
+        {
+            var options = new FileSystemOperationDefinitionStoreOptions
+            {
+                RootDirectory = string.Concat(directory.FullName, Path.DirectorySeparatorChar)
+            };
+            var builder = new FileSystemOperationDefinitionStoreBuilder(options);
+            Assert.ThrowsException<ArgumentException>(() => builder.InDirectory(" "));
+            Assert.ThrowsException<ArgumentNullException>(() => builder.FromFiles(null!));
+            builder.FromFiles(" ", Path.Combine(directory.FullName, "missing", "*.yaml"));
+            builder.FromFiles(
+                Path.Combine(directory.FullName, "*.yaml"),
+                Path.Combine(directory.FullName, "*.yaml"),
+                Path.Combine(directory.FullName, "*.json"),
+                string.Concat(directory.FullName, Path.DirectorySeparatorChar));
+
+            var store = new FileSystemOperationDefinitionStore(options);
+            var absoluteYamlPath = Path.Combine(directory.FullName, "absolute.yaml");
+            await store.UpsertAsync(new OperationDefinitionWriteRequest
+            {
+                Id = absoluteYamlPath,
+                Format = OperationDefinitionFormat.Yaml,
+                Content = "key: absolute"
+            });
+            await store.UpsertAsync(new OperationDefinitionWriteRequest
+            {
+                Id = "plain.json",
+                Format = "json",
+                Content = "{}"
+            });
+
+            var definitions = await ToListAsync(store.ReadAsync());
+            CollectionAssert.AreEquivalent(
+                new[] { "absolute.yaml", "plain.json" },
+                definitions.Select(definition => definition.Id).ToArray());
+            Assert.AreEqual("json", definitions.Single(definition => definition.Id.EndsWith(".json", StringComparison.Ordinal)).Format);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 

@@ -8,6 +8,8 @@ using Axolotl.Mesh.DependencyInjection;
 using Axolotl.Mesh.OctoMap;
 using Axolotl.Mesh.OctoMap.DependencyInjection;
 using ButterMorph.Abstractions;
+using ButterMorph.Core;
+using ButterMorph.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OctoMap;
@@ -48,6 +50,14 @@ public sealed class OptionalProviderCoverageTests
             Stage = OperationMappingStage.Request
         }, CancellationToken.None);
         Assert.IsFalse(missingMapping.Succeeded);
+
+        var unspecifiedMapping = await mapper.MapAsync(new OperationMappingRequest
+        {
+            Operation = operation,
+            Stage = OperationMappingStage.Request,
+            SourceModel = new DefinitionStorageAndPipelineTests.TestSource { Name = "Ada" }
+        }, CancellationToken.None);
+        Assert.IsFalse(unspecifiedMapping.Succeeded);
 
         var validationAsMapping = await mapper.MapAsync(new OperationMappingRequest
         {
@@ -179,6 +189,14 @@ public sealed class OptionalProviderCoverageTests
         }, CancellationToken.None);
         Assert.IsFalse(missingMapping.Succeeded);
 
+        var unspecifiedTypedMapping = await mapper.MapAsync(new OperationMappingRequest
+        {
+            Operation = operation,
+            Stage = OperationMappingStage.Request,
+            SourceModel = new DefinitionStorageAndPipelineTests.TestSource { Name = "Ada" }
+        }, CancellationToken.None);
+        Assert.IsFalse(unspecifiedTypedMapping.Succeeded);
+
         var noMappingSource = await mapper.MapAsync(new OperationMappingRequest
         {
             Operation = operation,
@@ -222,6 +240,14 @@ public sealed class OptionalProviderCoverageTests
         }, CancellationToken.None);
         Assert.IsFalse(invalidValidationSource.Succeeded);
 
+        var noValidationRules = await validator.ValidateAsync(new OperationValidationRequest
+        {
+            Operation = operation,
+            Target = OperationValidationTarget.Input,
+            SourceModel = new DefinitionStorageAndPipelineTests.TestSource { Name = "Ada" }
+        }, CancellationToken.None);
+        Assert.IsTrue(noValidationRules.Succeeded);
+
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
         await Assert.ThrowsExceptionAsync<OperationCanceledException>(async () => await mapper.MapAsync(new OperationMappingRequest
@@ -236,6 +262,139 @@ public sealed class OptionalProviderCoverageTests
         }, cancellation.Token));
     }
 
+    /// <summary>
+    /// Verifies ButterMorph provider diagnostics and parser failures through explicit provider contracts.
+    /// </summary>
+    [TestMethod]
+    public async Task ButterMorphProvidersNormalizeEngineFailuresAndFallbackDiagnostics()
+    {
+        var operation = CreateOperation();
+        var transformation = new TransformationDocument
+        {
+            Definition = new DslDefinition { Content = "target { value: $source.value }" }
+        };
+        var validation = new ValidationDocument
+        {
+            Definition = new DslDefinition { Content = "validate { assert true: \"valid\" }" }
+        };
+        var graph = new JsonReader().Read(new StructureInput
+        {
+            Format = "json",
+            Content = "{\"value\":\"Ada\"}"
+        });
+
+        var failedMapper = new ButterMorphOperationPayloadMapper(
+            new StubButterMorphEngine(
+                new TransformationResult { Succeeded = false },
+                new ValidationResult { IsValid = true }),
+            new StubDslParser(transformation));
+        var fallbackMapping = await failedMapper.MapAsync(CreateMappingRequest(operation, "dsl"), CancellationToken.None);
+        Assert.IsFalse(fallbackMapping.Succeeded);
+        Assert.AreEqual("ButterMorph mapping failed.", fallbackMapping.Error?.Message);
+
+        var diagnosticMapper = new ButterMorphOperationPayloadMapper(
+            new StubButterMorphEngine(
+                new TransformationResult
+                {
+                    Succeeded = true,
+                    ResultGraph = null!,
+                    Diagnostics = [new DiagnosticEntry { Message = "Engine failed" }]
+                },
+                new ValidationResult { IsValid = true }),
+            new StubDslParser(transformation));
+        var diagnosticMapping = await diagnosticMapper.MapAsync(CreateMappingRequest(operation, "dsl", "payload"), CancellationToken.None);
+        Assert.AreEqual("Engine failed", diagnosticMapping.Error?.Message);
+
+        var successfulMapper = new ButterMorphOperationPayloadMapper(
+            new StubButterMorphEngine(
+                new TransformationResult { Succeeded = true, ResultGraph = graph },
+                new ValidationResult { IsValid = true }),
+            new StubDslParser(transformation));
+        var successfulMapping = await successfulMapper.MapAsync(CreateMappingRequest(operation, "dsl"), CancellationToken.None);
+        Assert.IsTrue(successfulMapping.Succeeded);
+        var nullPayloadMapping = await successfulMapper.MapAsync(new OperationMappingRequest
+        {
+            Operation = operation,
+            Stage = OperationMappingStage.Request,
+            Mapping = new OperationMappingReference
+            {
+                Id = "map",
+                Snapshot = new JsonObject { ["dsl"] = "dsl" }
+            }
+        }, CancellationToken.None);
+        Assert.IsTrue(nullPayloadMapping.Succeeded);
+
+        var parserFailureMapper = new ButterMorphOperationPayloadMapper(
+            new StubButterMorphEngine(new TransformationResult(), new ValidationResult()),
+            new StubDslParser(new FormatException("Invalid mapping")));
+        Assert.IsFalse((await parserFailureMapper.MapAsync(CreateMappingRequest(operation, "dsl"), CancellationToken.None)).Succeeded);
+        Assert.IsFalse((await successfulMapper.MapAsync(CreateMappingRequest(operation, string.Empty), CancellationToken.None)).Succeeded);
+        Assert.IsFalse((await successfulMapper.MapAsync(new OperationMappingRequest
+        {
+            Operation = operation,
+            Stage = OperationMappingStage.Request,
+            Mapping = new OperationMappingReference { Id = "map" }
+        }, CancellationToken.None)).Succeeded);
+        Assert.IsFalse((await successfulMapper.MapAsync(CreateMappingRequest(operation, new JsonObject()), CancellationToken.None)).Succeeded);
+        Assert.IsFalse((await successfulMapper.MapAsync(CreateMappingRequest(operation, 7), CancellationToken.None)).Succeeded);
+        Assert.IsTrue((await successfulMapper.MapAsync(CreateMappingRequest(operation, "dsl", string.Empty), CancellationToken.None)).Succeeded);
+        Assert.IsTrue((await successfulMapper.MapAsync(CreateMappingRequest(operation, "dsl", 7), CancellationToken.None)).Succeeded);
+
+        var fallbackValidator = new ButterMorphOperationPayloadValidator(
+            new StubButterMorphEngine(
+                new TransformationResult { Succeeded = true, ResultGraph = graph },
+                new ValidationResult { IsValid = false }),
+            new StubDslParser(validation));
+        var fallbackValidation = await fallbackValidator.ValidateAsync(CreateValidationRequest(operation, "dsl"), CancellationToken.None);
+        Assert.IsFalse(fallbackValidation.Succeeded);
+        Assert.AreEqual("ButterMorph validation failed.", fallbackValidation.Errors.Single().Message);
+
+        var diagnosticValidator = new ButterMorphOperationPayloadValidator(
+            new StubButterMorphEngine(
+                new TransformationResult { Succeeded = true, ResultGraph = graph },
+                new ValidationResult
+                {
+                    IsValid = false,
+                    Diagnostics = [new DiagnosticEntry { Message = "Validation failed" }]
+                }),
+            new StubDslParser(validation));
+        var diagnosticValidation = await diagnosticValidator.ValidateAsync(CreateValidationRequest(operation, "dsl", "payload"), CancellationToken.None);
+        Assert.AreEqual("Validation failed", diagnosticValidation.Errors.Single().Message);
+
+        var successfulValidator = new ButterMorphOperationPayloadValidator(
+            new StubButterMorphEngine(
+                new TransformationResult { Succeeded = true, ResultGraph = graph },
+                new ValidationResult { IsValid = true }),
+            new StubDslParser(validation));
+        Assert.IsTrue((await successfulValidator.ValidateAsync(CreateValidationRequest(operation, "dsl"), CancellationToken.None)).Succeeded);
+        Assert.IsTrue((await successfulValidator.ValidateAsync(new OperationValidationRequest
+        {
+            Operation = operation,
+            Target = OperationValidationTarget.Input,
+            Validations = [new OperationValidationReference
+            {
+                Id = "validation",
+                Snapshot = new JsonObject { ["dsl"] = "dsl" }
+            }]
+        }, CancellationToken.None)).Succeeded);
+
+        var parserFailureValidator = new ButterMorphOperationPayloadValidator(
+            new StubButterMorphEngine(new TransformationResult(), new ValidationResult()),
+            new StubDslParser(new FormatException("Invalid validation")));
+        Assert.IsFalse((await parserFailureValidator.ValidateAsync(CreateValidationRequest(operation, "dsl"), CancellationToken.None)).Succeeded);
+        Assert.IsFalse((await successfulValidator.ValidateAsync(CreateValidationRequest(operation, string.Empty), CancellationToken.None)).Succeeded);
+        Assert.IsFalse((await successfulValidator.ValidateAsync(new OperationValidationRequest
+        {
+            Operation = operation,
+            Target = OperationValidationTarget.Input,
+            Validations = [new OperationValidationReference { Id = "validation" }]
+        }, CancellationToken.None)).Succeeded);
+        Assert.IsFalse((await successfulValidator.ValidateAsync(CreateValidationRequest(operation, new JsonObject()), CancellationToken.None)).Succeeded);
+        Assert.IsFalse((await successfulValidator.ValidateAsync(CreateValidationRequest(operation, 7), CancellationToken.None)).Succeeded);
+        Assert.IsTrue((await successfulValidator.ValidateAsync(CreateValidationRequest(operation, "dsl", string.Empty), CancellationToken.None)).Succeeded);
+        Assert.IsTrue((await successfulValidator.ValidateAsync(CreateValidationRequest(operation, "dsl", 7), CancellationToken.None)).Succeeded);
+    }
+
     private static CompiledOperation CreateOperation()
     {
         return new CompiledOperation
@@ -248,5 +407,91 @@ public sealed class OptionalProviderCoverageTests
             RedactionPolicy = new RedactionPolicy(),
             Checksum = "test"
         };
+    }
+
+    private static OperationMappingRequest CreateMappingRequest(CompiledOperation operation, string dsl, string? sourceAlias = null)
+    {
+        return CreateMappingRequest(operation, JsonValue.Create(dsl), sourceAlias);
+    }
+
+    private static OperationMappingRequest CreateMappingRequest(CompiledOperation operation, JsonNode? dsl, JsonNode? sourceAlias = null)
+    {
+        var snapshot = new JsonObject { ["dsl"] = dsl };
+        if (sourceAlias is not null)
+        {
+            snapshot["sourceAlias"] = sourceAlias;
+        }
+
+        return new OperationMappingRequest
+        {
+            Operation = operation,
+            Stage = OperationMappingStage.Request,
+            Mapping = new OperationMappingReference { Id = "map", Snapshot = snapshot },
+            Payload = new JsonObject { ["value"] = "Ada" }
+        };
+    }
+
+    private static OperationValidationRequest CreateValidationRequest(CompiledOperation operation, string dsl, string? sourceAlias = null)
+    {
+        return CreateValidationRequest(operation, JsonValue.Create(dsl), sourceAlias);
+    }
+
+    private static OperationValidationRequest CreateValidationRequest(CompiledOperation operation, JsonNode? dsl, JsonNode? sourceAlias = null)
+    {
+        var snapshot = new JsonObject { ["dsl"] = dsl };
+        if (sourceAlias is not null)
+        {
+            snapshot["sourceAlias"] = sourceAlias;
+        }
+
+        return new OperationValidationRequest
+        {
+            Operation = operation,
+            Target = OperationValidationTarget.Input,
+            Payload = new JsonObject { ["value"] = "Ada" },
+            Validations = [new OperationValidationReference { Id = "validation", Snapshot = snapshot }]
+        };
+    }
+
+    private sealed class StubButterMorphEngine : IButterMorphEngine
+    {
+        private readonly TransformationResult transformationResult;
+        private readonly ValidationResult validationResult;
+
+        public StubButterMorphEngine(TransformationResult transformationResult, ValidationResult validationResult)
+        {
+            this.transformationResult = transformationResult;
+            this.validationResult = validationResult;
+        }
+
+        public TransformationResult Transform(TransformationRequest request) => transformationResult;
+
+        public ValidationResult Validate(ValidationRequest request) => validationResult;
+    }
+
+    private sealed class StubDslParser : IDslParser
+    {
+        private readonly IDslDocument? document;
+        private readonly Exception? exception;
+
+        public StubDslParser(IDslDocument document)
+        {
+            this.document = document;
+        }
+
+        public StubDslParser(Exception exception)
+        {
+            this.exception = exception;
+        }
+
+        public IDslDocument Parse(IDslDefinition definition)
+        {
+            if (exception is not null)
+            {
+                throw exception;
+            }
+
+            return document!;
+        }
     }
 }

@@ -76,7 +76,7 @@ public sealed record HttpAdapterConfiguration
     /// <returns>The adapter configuration.</returns>
     public AdapterConfiguration ToAdapterConfiguration()
     {
-        var settings = JsonSerializer.SerializeToNode(this, AxolotlJson.Options)?.AsObject() ?? [];
+        var settings = JsonSerializer.SerializeToNode(this, AxolotlJson.Options)!.AsObject();
 
         return new AdapterConfiguration
         {

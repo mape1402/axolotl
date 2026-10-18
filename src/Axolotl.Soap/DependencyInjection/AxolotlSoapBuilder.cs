@@ -6,7 +6,7 @@ internal sealed class AxolotlSoapBuilder : IAxolotlSoapBuilder
 {
     public AxolotlSoapBuilder(IHttpClientBuilder httpClient)
     {
-        HttpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        HttpClient = httpClient;
     }
 
     public IHttpClientBuilder HttpClient { get; }

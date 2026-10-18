@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,21 +22,36 @@ public sealed class EntityFrameworkOperationDefinitionStore<TDbContext> : IOpera
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<StoredOperationDefinition> ReadAsync(
+    public IAsyncEnumerable<StoredOperationDefinition> ReadAsync(
         OperationDefinitionFilter? filter = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default)
     {
+        return EnumerateAsync(LoadDefinitionsAsync(filter, cancellationToken));
+    }
+
+    private async Task<StoredOperationDefinition[]> LoadDefinitionsAsync(
+        OperationDefinitionFilter? filter,
+        CancellationToken cancellationToken)
+    {
+        _ = filter;
         await using var dbContext = await dbContextFactory
             .CreateDbContextAsync(cancellationToken)
             .ConfigureAwait(false);
-        var query = dbContext.OperationDefinitions
+        var definitions = await dbContext.OperationDefinitions
             .AsNoTracking()
             .OrderBy(definition => definition.Id)
-            .AsAsyncEnumerable();
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-        await foreach (var definition in query.WithCancellation(cancellationToken).ConfigureAwait(false))
+        return [.. definitions.Select(ToStoredDefinition)];
+    }
+
+    private static async IAsyncEnumerable<StoredOperationDefinition> EnumerateAsync(
+        Task<StoredOperationDefinition[]> definitionsTask)
+    {
+        foreach (var definition in await definitionsTask.ConfigureAwait(false))
         {
-            yield return ToStoredDefinition(definition);
+            yield return definition;
         }
     }
 

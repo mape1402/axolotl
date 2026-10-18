@@ -35,14 +35,6 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
         {
             return OperationYamlLoadResult.Failure(ParseFailure(exception));
         }
-        catch (JsonException exception)
-        {
-            return OperationYamlLoadResult.Failure(ParseFailure(exception));
-        }
-        catch (NotSupportedException exception)
-        {
-            return OperationYamlLoadResult.Failure(ParseFailure(exception));
-        }
     }
 
     private static OperationYamlLoadResult Convert(YamlOperationDocument document)
@@ -53,11 +45,7 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
             return OperationYamlLoadResult.Failure([.. errors]);
         }
 
-        var settings = JsonSerializer.SerializeToNode(document.Adapter, AxolotlJson.Options) as JsonObject;
-        if (settings is null)
-        {
-            return OperationYamlLoadResult.Failure(InvalidConfiguration("Adapter configuration must be an object."));
-        }
+        var settings = JsonSerializer.SerializeToNode(document.Adapter, AxolotlJson.Options)!.AsObject();
 
         return OperationYamlLoadResult.Success(new OperationVersion
         {
@@ -124,7 +112,7 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
             Id = document.Schema,
             Snapshot = document.Snapshot is null
                 ? null
-                : JsonSerializer.SerializeToNode(document.Snapshot, AxolotlJson.Options)?.AsObject()
+                : JsonSerializer.SerializeToNode(document.Snapshot, AxolotlJson.Options) as JsonObject
         };
     }
 
@@ -140,7 +128,7 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
             return new OperationMappingReference { Id = id };
         }
 
-        var snapshot = JsonSerializer.SerializeToNode(value, AxolotlJson.Options)?.AsObject();
+        var snapshot = JsonSerializer.SerializeToNode(value, AxolotlJson.Options) as JsonObject;
         if (snapshot is null)
         {
             return null;
@@ -185,7 +173,7 @@ public sealed class OperationYamlLoader : IOperationYamlLoader
             return;
         }
 
-        var snapshot = JsonSerializer.SerializeToNode(value, AxolotlJson.Options)?.AsObject();
+        var snapshot = JsonSerializer.SerializeToNode(value, AxolotlJson.Options) as JsonObject;
         if (snapshot is null)
         {
             return;

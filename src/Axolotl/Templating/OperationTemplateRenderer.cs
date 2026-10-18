@@ -106,13 +106,16 @@ internal static partial class OperationTemplateRenderer
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(resolvedSecrets);
 
+        if (template is null)
+        {
+            return null;
+        }
+
         return template switch
         {
-            null => null,
             JsonObject jsonObject => RenderObject(jsonObject, input, context, resolvedSecrets),
             JsonArray jsonArray => RenderArray(jsonArray, input, context, resolvedSecrets),
-            JsonValue jsonValue => RenderValue(jsonValue, input, context, resolvedSecrets),
-            _ => template.DeepClone()
+            _ => RenderValue((JsonValue)template, input, context, resolvedSecrets)
         };
     }
 

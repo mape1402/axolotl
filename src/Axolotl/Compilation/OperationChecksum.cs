@@ -17,7 +17,7 @@ public static class OperationChecksum
     /// <returns>A checksum string prefixed with <c>sha256:</c>.</returns>
     public static string Compute<T>(T value)
     {
-        var node = JsonSerializer.SerializeToNode(value, AxolotlJson.Options) ?? new JsonObject();
+        var node = JsonSerializer.SerializeToNode(value, AxolotlJson.Options);
 
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))

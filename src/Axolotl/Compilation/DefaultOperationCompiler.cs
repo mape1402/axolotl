@@ -164,6 +164,6 @@ public sealed class DefaultOperationCompiler : IOperationCompiler
         }
 
         var json = JsonSerializer.Serialize(values, AxolotlJson.Options);
-        return JsonSerializer.Deserialize<T[]>(json, AxolotlJson.Options) ?? [];
+        return JsonSerializer.Deserialize<T[]>(json, AxolotlJson.Options)!;
     }
 }

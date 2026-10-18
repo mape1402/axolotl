@@ -48,6 +48,10 @@ public sealed class SoapAdapterEdgeCaseTests
         var invalidResult = await adapter.ValidateAsync(Compile(invalid), CancellationToken.None);
         Assert.IsFalse(invalidResult.Succeeded);
         Assert.IsTrue(invalidResult.Errors.Length >= 11);
+        Assert.IsFalse((await adapter.ValidateAsync(Compile(CreateConfiguration() with
+        {
+            Auth = new SoapAuthConfiguration { Mode = (SoapAuthMode)999 }
+        }), CancellationToken.None)).Succeeded);
         Assert.IsFalse((await adapter.ValidateAsync(Compile(CreateConfiguration() with { Endpoint = "not-a-uri" }), CancellationToken.None)).Succeeded);
         Assert.IsTrue((await adapter.ValidateAsync(Compile(CreateConfiguration() with { Endpoint = "${input.endpoint}" }), CancellationToken.None)).Succeeded);
         Assert.IsFalse((await adapter.ValidateAsync(Compile(CreateConfiguration() with { EnvelopeTemplate = new JsonArray() }), CancellationToken.None)).Succeeded);
@@ -169,6 +173,16 @@ public sealed class SoapAdapterEdgeCaseTests
         });
         Assert.IsTrue(apiKey.Succeeded);
 
+        var unresolvedSecret = await ExecuteAsync(CreateConfiguration() with
+        {
+            Auth = new SoapAuthConfiguration
+            {
+                Mode = SoapAuthMode.Bearer,
+                Token = SecretReference.Parse("${secret.vault.missing}")
+            }
+        }, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        Assert.AreEqual(OperationErrorCode.MappingFailed, unresolvedSecret.Error?.Code);
+
         var soap12 = await ExecuteAsync(CreateConfiguration() with
         {
             Version = SoapProtocolVersions.Soap12,
@@ -277,6 +291,97 @@ public sealed class SoapAdapterEdgeCaseTests
         Assert.AreEqual(OperationErrorCode.UnexpectedStatusCode, unexpected.Error?.Code);
         Assert.IsFalse(unexpected.Error?.Retryable ?? true);
         Assert.IsFalse(unexpected.Error?.Metadata.ContainsKey("soap.response.body") ?? true);
+    }
+
+    /// <summary>
+    /// Verifies SOAP XML boundary forms, SOAP 1.2 action formatting, and incomplete faults.
+    /// </summary>
+    [TestMethod]
+    public async Task SoapAdapterHandlesXmlBoundaryFormsAndIncompleteFaults()
+    {
+        var missingBody = await ExecuteAsync(CreateConfiguration() with
+        {
+            EnvelopeTemplate = new JsonObject()
+        }, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        Assert.AreEqual(OperationErrorCode.AdapterConfigurationInvalid, missingBody.Error?.Code);
+
+        var nullBody = await ExecuteAsync(CreateConfiguration() with
+        {
+            EnvelopeTemplate = new JsonObject { ["body"] = null }
+        }, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        Assert.AreEqual(OperationErrorCode.AdapterConfigurationInvalid, nullBody.Error?.Code);
+
+        var arrayBody = await ExecuteAsync(CreateConfiguration() with
+        {
+            EnvelopeTemplate = new JsonObject { ["body"] = new JsonArray("value") }
+        }, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        Assert.AreEqual(OperationErrorCode.AdapterConfigurationInvalid, arrayBody.Error?.Code);
+
+        var emptyName = await ExecuteAsync(CreateConfiguration() with
+        {
+            EnvelopeTemplate = new JsonObject { ["body"] = new JsonObject { [""] = "value" } }
+        }, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        Assert.AreEqual(OperationErrorCode.AdapterConfigurationInvalid, emptyName.Error?.Code);
+
+        var emptyLocalName = await ExecuteAsync(CreateConfiguration() with
+        {
+            EnvelopeTemplate = new JsonObject { ["body"] = new JsonObject { ["sample:"] = "value" } }
+        }, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        Assert.AreEqual(OperationErrorCode.AdapterConfigurationInvalid, emptyLocalName.Error?.Code);
+
+        var malformedXmlName = await ExecuteAsync(CreateConfiguration() with
+        {
+            EnvelopeTemplate = new JsonObject { ["body"] = new JsonObject { ["invalid name"] = "value" } }
+        }, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        Assert.AreEqual(OperationErrorCode.AdapterConfigurationInvalid, malformedXmlName.Error?.Code);
+
+        CapturedSoapRequest? captured = null;
+        var soap12 = await ExecuteAsync(CreateConfiguration() with
+        {
+            Version = SoapProtocolVersions.Soap12,
+            Action = "urn:soap12",
+            EnvelopeTemplate = new JsonObject
+            {
+                ["body"] = new JsonObject
+                {
+                    ["Plain"] = "text",
+                    ["False"] = false,
+                    ["Small"] = 7,
+                    ["Decimal"] = 1.5m,
+                    ["Double"] = JsonNode.Parse("1e300")
+                }
+            }
+        }, async (request, cancellationToken) =>
+        {
+            captured = await CapturedSoapRequest.CreateAsync(request, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        Assert.IsTrue(soap12.Succeeded);
+        Assert.IsTrue(captured?.ContentHeaders["Content-Type"].Contains("action=\"urn:soap12\"", StringComparison.Ordinal) ?? false);
+        Assert.IsFalse(captured?.Headers.ContainsKey("SOAPAction") ?? true);
+        Assert.IsTrue(captured?.Body.Contains(">false<", StringComparison.Ordinal) ?? false);
+
+        var incompleteFault = await ExecuteAsync(CreateConfiguration(), (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+        {
+            Content = new StringContent("<Envelope><Body><Fault /></Body></Envelope>", Encoding.UTF8, "text/xml")
+        }));
+        Assert.AreEqual(OperationErrorCode.AdapterExecutionFailed, incompleteFault.Error?.Code);
+        Assert.IsFalse(incompleteFault.Error?.Metadata.ContainsKey("soap.fault.code") ?? true);
+        Assert.AreEqual("SOAP fault returned by adapter.", incompleteFault.Error?.Metadata["soap.fault.reason"]);
+
+        var responseWithHeader = await ExecuteAsync(CreateConfiguration(), (_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<response />", Encoding.UTF8, "text/xml")
+            };
+            response.Headers.Add("X-Server", "test-server");
+            return Task.FromResult(response);
+        });
+        Assert.IsTrue(responseWithHeader.Succeeded);
+        Assert.AreEqual("test-server", responseWithHeader.Diagnostics
+            .Single(diagnostic => diagnostic.Name == "soap.response")
+            .Metadata["soap.response.header.X-Server"]);
     }
 
     private static SoapOperationAdapter CreateAdapter(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> response)

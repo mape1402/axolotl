@@ -26,6 +26,14 @@ public sealed class YamlLoaderCoverageTests
         Assert.IsFalse(missing.Succeeded);
         Assert.AreEqual(3, missing.Errors.Length);
 
+        var missingAdapter = loader.Load("""
+            key: missing.adapter
+            version: 1.0.0
+            kind: custom
+            """);
+        Assert.IsFalse(missingAdapter.Succeeded);
+        Assert.AreEqual("Adapter configuration is required.", missingAdapter.Errors.Single().Message);
+
         var malformed = loader.Load("key: [\n");
         Assert.IsFalse(malformed.Succeeded);
         Assert.AreEqual(OperationErrorCode.AdapterConfigurationInvalid, malformed.Errors.Single().Code);
@@ -165,5 +173,67 @@ public sealed class YamlLoaderCoverageTests
         Assert.AreEqual(0, defaults.OperationVersion?.Validations.Length);
         Assert.AreEqual(RetryBackoffStrategy.None, defaults.OperationVersion?.ExecutionPolicy.Retry.Strategy);
         Assert.AreEqual(0, defaults.OperationVersion?.RedactionPolicy.Headers.Length);
+    }
+
+    /// <summary>
+    /// Verifies nullable documents, scalar optional snapshots, and decoder cancellation guards.
+    /// </summary>
+    [TestMethod]
+    public async Task YamlLoaderAndDecoderHandleBoundaryDocuments()
+    {
+        var loader = new OperationYamlLoader();
+        var nullDocument = loader.Load("null");
+        Assert.IsFalse(nullDocument.Succeeded);
+
+        var scalarOptionalValues = loader.Load("""
+            key: scalar.operation
+            version: 1.0.0
+            kind: custom
+            input:
+              schema: scalar.input
+              validation: [7]
+              snapshot: scalar
+            mapping:
+              request: [7]
+              response: [8]
+            adapter: {}
+            """);
+        Assert.IsTrue(scalarOptionalValues.Succeeded);
+        Assert.IsNotNull(scalarOptionalValues.OperationVersion?.InputContract);
+        Assert.IsNull(scalarOptionalValues.OperationVersion?.InputContract.Snapshot);
+        Assert.IsNull(scalarOptionalValues.OperationVersion?.RequestMapping);
+        Assert.IsNull(scalarOptionalValues.OperationVersion?.ResponseMapping);
+        Assert.AreEqual(0, scalarOptionalValues.OperationVersion?.Validations.Length);
+
+        var inlineDefaults = loader.Load("""
+            key: inline.defaults
+            version: 1.0.0
+            kind: custom
+            input:
+              validation: {}
+            mapping:
+              request: {}
+              response: {}
+            adapter: {}
+            """);
+        Assert.IsTrue(inlineDefaults.Succeeded);
+        Assert.AreEqual("inline", inlineDefaults.OperationVersion?.RequestMapping?.Id);
+        Assert.AreEqual("default", inlineDefaults.OperationVersion?.RequestMapping?.Provider);
+        Assert.AreEqual("inline", inlineDefaults.OperationVersion?.ResponseMapping?.Id);
+        Assert.AreEqual("inline", inlineDefaults.OperationVersion?.Validations.Single().Id);
+        Assert.AreEqual("default", inlineDefaults.OperationVersion?.Validations.Single().Provider);
+
+        Assert.ThrowsException<ArgumentNullException>(() => new YamlOperationDefinitionDecoder(null!));
+        var decoder = new YamlOperationDefinitionDecoder(loader);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        await Assert.ThrowsExceptionAsync<OperationCanceledException>(async () => await decoder.DecodeAsync(
+            new StoredOperationDefinition
+            {
+                Id = "cancelled.yaml",
+                Format = OperationDefinitionFormat.Yaml,
+                Content = "key: ignored"
+            },
+            cancellation.Token));
     }
 }
