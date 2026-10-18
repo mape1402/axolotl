@@ -13,6 +13,7 @@ All notable changes to Axolotl will be documented in this file.
 - Added OpenTelemetry-compatible execution tracing and metrics through an optional observer module.
 - Added operation definition management services and an opt-in WebUI with definition and test APIs.
 - Added integration coverage for storage, resolution, management, ButterMorph, OctoMap, Crabalidator, observability, and WebUI.
+- Added an enforced 100% line and branch coverage gate for authored source code.
 
 - Added Iteration 0 library contracts for operation definitions, versions, compiled operations, execution context/results, errors, policies, and redaction.
 - Added adapter contracts, adapter execution/validation result models, and adapter capability primitives.
@@ -35,7 +36,6 @@ All notable changes to Axolotl will be documented in this file.
 - Added HTTP response normalization for JSON, text, and empty responses with request and response body size limits.
 - Added configurable HTTP client registration through the dependency injection helper.
 - Added the clean `AddAxolotl().Use...` builder composition API.
-- Added `UseYamlOperations(...)` and `IOperationProvider` support for loading compiled operations from YAML file patterns.
 - Added default resolution for `${config:...}` and `${env...}` references.
 - Added a more complete `Axolotl.Sample.Api` project that exposes HTTP endpoints and consumes configured operations through Axolotl.
 - Added the default operation payload serializer for converting application models into the internal payload representation.
@@ -52,14 +52,17 @@ All notable changes to Axolotl will be documented in this file.
 - Split the library into the `Axolotl.Mesh` core package plus optional Configuration, YAML, HTTP, and SOAP modules.
 - Changed the core package to depend only on dependency-injection abstractions; it no longer references configuration, YAML, HTTP, SOAP, or adapter-specific packages.
 - Changed YAML loading to preserve adapter-neutral configuration and defer its interpretation to the selected adapter module.
-- Changed request discovery to `UseRequests(...)` and YAML source registration to `UseYamlOperations(...)`.
+- Changed request discovery to `UseRequests(...)` and YAML source registration to `UseYamlDefinitions(...)`.
 - Refocused the README on Axolotl.Mesh as a .NET library instead of a platform surface.
 - Changed XML documentation coverage from convention to enforced build rule for public APIs.
 - Changed the runnable sample to exercise dependency-injected HTTP configuration with path, query, header, body, and auth templating.
-- Changed samples and documentation to use `AddAxolotl().UseRequests(...).UseConfiguration(...).UseYamlOperations(...).UseHttp().UseSoap()`.
+- Changed samples and documentation to compose `AddAxolotl()` with request discovery, definition decoding, definition storage, and adapters.
 - Changed the samples to demonstrate one code-first operation and one definition-first operation.
 - Removed the temporary `OperationRequest<TInput>` execution API from the public path.
 - Changed HTTP and SOAP template rendering to share the same input, metadata, context, and secret resolution rules.
+- Changed Entity Framework Core definition storage to use `IDbContextFactory<TDbContext>` so it remains compatible with singleton engine services.
+- Changed file-system definition identifiers to be root-relative so management and WebUI round trips use stable IDs.
+- Removed the legacy operation-provider path in favor of the storage, decoder, and resolver pipeline.
 
 ## [v0.1.0] - 2026-10-07
 
