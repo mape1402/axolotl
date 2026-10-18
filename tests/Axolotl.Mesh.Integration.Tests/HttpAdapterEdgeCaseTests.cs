@@ -91,6 +91,11 @@ public sealed class HttpAdapterEdgeCaseTests
                 Assert.IsFalse(result.Succeeded);
             }
         }
+
+        Assert.IsTrue((await adapter.ValidateAsync(Compile(CreateConfiguration() with
+        {
+            Auth = new HttpAuthConfiguration { Mode = (HttpAuthMode)999 }
+        }), CancellationToken.None)).Succeeded);
     }
 
     /// <summary>
@@ -218,6 +223,120 @@ public sealed class HttpAdapterEdgeCaseTests
         Assert.IsFalse(unexpectedClientError.Error?.Metadata.ContainsKey("http.response.body") ?? true);
     }
 
+    /// <summary>
+    /// Verifies authentication modes, JSON media types, non-empty failures, and empty response content.
+    /// </summary>
+    [TestMethod]
+    public async Task HttpAdapterHandlesAuthenticationAndNullableResponseContent()
+    {
+        CapturedHttpRequest? captured = null;
+        var bearer = SecretReference.Parse("${secret.vault.bearer}");
+        var apiKey = SecretReference.Parse("${secret.vault.api-key}");
+        var success = await ExecuteAsync(
+            Compile(CreateConfiguration() with
+            {
+                Query = new Dictionary<string, string> { ["query"] = "value" },
+                Auth = new HttpAuthConfiguration
+                {
+                    Mode = HttpAuthMode.Bearer,
+                    Token = bearer
+                }
+            }),
+            async (request, cancellationToken) =>
+            {
+                captured = await CapturedHttpRequest.CreateAsync(request, cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("plain", Encoding.UTF8, "application/json")
+                };
+            },
+            secrets: new Dictionary<string, string> { [bearer.Expression] = "token" });
+        Assert.IsFalse(success.Succeeded);
+        Assert.AreEqual(OperationErrorCode.ResponseParsingFailed, success.Error?.Code);
+        Assert.IsNotNull(captured);
+        Assert.AreEqual("Bearer token", captured.Headers["Authorization"]);
+
+        var basic = await ExecuteAsync(
+            Compile(CreateConfiguration() with
+            {
+                Auth = new HttpAuthConfiguration
+                {
+                    Mode = HttpAuthMode.Basic,
+                    Username = SecretReference.Parse("${secret.vault.username}"),
+                    Password = SecretReference.Parse("${secret.vault.password}")
+                }
+            }),
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)),
+            secrets: new Dictionary<string, string>
+            {
+                ["${secret.vault.username}"] = "ada",
+                ["${secret.vault.password}"] = "pass"
+            });
+        Assert.IsTrue(basic.Succeeded);
+
+        var headerKey = await ExecuteAsync(
+            Compile(CreateConfiguration() with
+            {
+                Auth = new HttpAuthConfiguration
+                {
+                    Mode = HttpAuthMode.ApiKeyHeader,
+                    Token = apiKey,
+                    HeaderName = "X-Api-Key"
+                }
+            }),
+            async (request, cancellationToken) =>
+            {
+                captured = await CapturedHttpRequest.CreateAsync(request, cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            },
+            secrets: new Dictionary<string, string> { [apiKey.Expression] = "key" });
+        Assert.IsTrue(headerKey.Succeeded);
+        Assert.AreEqual("key", captured?.Headers["X-Api-Key"]);
+
+        var queryKey = await ExecuteAsync(
+            Compile(CreateConfiguration() with
+            {
+                Auth = new HttpAuthConfiguration
+                {
+                    Mode = HttpAuthMode.ApiKeyQuery,
+                    Token = apiKey,
+                    QueryName = "api_key"
+                }
+            }),
+            async (request, cancellationToken) =>
+            {
+                captured = await CapturedHttpRequest.CreateAsync(request, cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            },
+            secrets: new Dictionary<string, string> { [apiKey.Expression] = "key" });
+        Assert.IsTrue(queryKey.Succeeded);
+        Assert.IsTrue(captured?.Url.Contains("api_key=key", StringComparison.Ordinal) ?? false);
+
+        var unexpected = await ExecuteAsync(
+            Compile(CreateConfiguration()),
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            {
+                Content = new StringContent("failure", Encoding.UTF8, "text/plain")
+            }));
+        Assert.IsTrue(unexpected.Error?.Retryable ?? false);
+        Assert.AreEqual("failure", unexpected.Error?.Metadata["http.response.body"]);
+
+        var nullContent = await ExecuteAsync(
+            Compile(CreateConfiguration()),
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = null! }));
+        Assert.IsTrue(nullContent.Succeeded);
+        Assert.IsNull(nullContent.Payload);
+
+        var unspecifiedContentType = await ExecuteAsync(
+            Compile(CreateConfiguration()),
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes("plain"))
+            }));
+        Assert.IsTrue(unspecifiedContentType.Succeeded);
+        Assert.AreEqual("plain", unspecifiedContentType.Payload?.GetValue<string>());
+    }
+
     private static HttpOperationAdapter CreateAdapter(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> response)
     {
         return new HttpOperationAdapter(new HttpClient(new DelegateHttpMessageHandler(response)), new DefaultOperationTemplateRenderer());
@@ -291,6 +410,7 @@ public sealed class HttpAdapterEdgeCaseTests
     }
 
     private sealed record CapturedHttpRequest(
+        string Url,
         IReadOnlyDictionary<string, string> Headers,
         IReadOnlyDictionary<string, string> ContentHeaders)
     {
@@ -305,7 +425,7 @@ public sealed class HttpAdapterEdgeCaseTests
                 await request.Content.ReadAsStringAsync(cancellationToken);
             }
 
-            return new CapturedHttpRequest(headers, contentHeaders);
+            return new CapturedHttpRequest(request.RequestUri!.ToString(), headers, contentHeaders);
         }
     }
 }

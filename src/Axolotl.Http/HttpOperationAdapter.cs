@@ -530,11 +530,6 @@ public sealed class HttpOperationAdapter : IAxolotlOperationAdapter
         HttpAdapterConfiguration configuration,
         CancellationToken cancellationToken)
     {
-        if (response.Content is null)
-        {
-            return null;
-        }
-
         var responseText = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         if (configuration.ResponseBodySizeLimitBytes is { } limit &&
@@ -574,7 +569,7 @@ public sealed class HttpOperationAdapter : IAxolotlOperationAdapter
             ["http.elapsed_ms"] = elapsed.TotalMilliseconds.ToString("0.###", CultureInfo.InvariantCulture)
         };
 
-        if (response.Content?.Headers.ContentType is not null)
+        if (response.Content.Headers.ContentType is not null)
         {
             metadata["http.response.content_type"] = response.Content.Headers.ContentType.ToString();
         }
@@ -582,11 +577,6 @@ public sealed class HttpOperationAdapter : IAxolotlOperationAdapter
         foreach (var header in response.Headers)
         {
             metadata[$"http.response.header.{header.Key}"] = string.Join(",", header.Value);
-        }
-
-        if (response.Content is null)
-        {
-            return metadata;
         }
 
         foreach (var header in response.Content.Headers)
@@ -619,7 +609,7 @@ public sealed class HttpOperationAdapter : IAxolotlOperationAdapter
         var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["http.method"] = request.Method.Method,
-            ["http.url"] = request.RequestUri?.ToString() ?? string.Empty
+            ["http.url"] = request.RequestUri!.ToString()
         };
 
         foreach (var header in request.Headers)
@@ -651,7 +641,7 @@ public sealed class HttpOperationAdapter : IAxolotlOperationAdapter
 
     private static bool IsHttpToken(string value)
     {
-        return value.Length > 0 && value.All(character =>
+        return value.All(character =>
             character > 32 &&
             character < 127 &&
             !"()<>@,;:\\\"/[]?={} \t".Contains(character, StringComparison.Ordinal));

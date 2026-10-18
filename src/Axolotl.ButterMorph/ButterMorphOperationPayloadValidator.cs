@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Axolotl.Mesh;
 using ButterMorph.Abstractions;
 using ButterMorph.Core;
@@ -90,14 +91,33 @@ public sealed class ButterMorphOperationPayloadValidator : IOperationPayloadVali
     private static bool TryGetDsl(OperationValidationReference reference, out string dsl)
     {
         dsl = string.Empty;
-        return reference.Snapshot?["dsl"]?.GetValue<string>() is { Length: > 0 } value && (dsl = value) is not null;
+        if (reference.Snapshot is null)
+        {
+            return false;
+        }
+
+        if (reference.Snapshot["dsl"] is not JsonValue value ||
+            !value.TryGetValue<string>(out var valueText) ||
+            string.IsNullOrWhiteSpace(valueText))
+        {
+            dsl = string.Empty;
+            return false;
+        }
+
+        dsl = valueText;
+        return true;
     }
 
     private static string ResolveSourceAlias(OperationValidationReference reference)
     {
-        return reference.Snapshot?["sourceAlias"]?.GetValue<string>() is { Length: > 0 } alias
-            ? alias
-            : "source";
+        if (reference.Snapshot!["sourceAlias"] is JsonValue value &&
+            value.TryGetValue<string>(out var alias) &&
+            !string.IsNullOrWhiteSpace(alias))
+        {
+            return alias;
+        }
+
+        return "source";
     }
 
     private static string CreateDiagnosticMessage(IReadOnlyCollection<DiagnosticEntry> diagnostics)

@@ -138,7 +138,7 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
                         new OperationError
                         {
                             Code = OperationErrorCode.AdapterExecutionFailed,
-                            Message = fault.Reason ?? "SOAP fault returned by adapter.",
+                            Message = fault.Reason,
                             Retryable = (int)response.StatusCode >= 500,
                             Metadata = CreateFaultMetadata(response, fault)
                         },
@@ -201,18 +201,6 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
         {
             return Failed(InvalidConfiguration(exception.Message));
         }
-        catch (UriFormatException exception)
-        {
-            return Failed(new OperationError
-            {
-                Code = OperationErrorCode.AdapterConfigurationInvalid,
-                Message = exception.Message,
-                Metadata = new Dictionary<string, string>
-                {
-                    ["exception.type"] = exception.GetType().Name
-                }
-            });
-        }
         catch (HttpRequestException exception)
         {
             return Failed(new OperationError
@@ -238,7 +226,7 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
                 }
             });
         }
-        catch (XmlException exception)
+        catch (Exception exception) when (exception is XmlException or ArgumentException)
         {
             return Failed(new OperationError
             {
@@ -366,26 +354,31 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
             return;
         }
 
-        switch (auth.Mode)
+        if (auth.Mode == SoapAuthMode.Bearer)
         {
-            case SoapAuthMode.Bearer:
-                RequireSecret(auth.Token, "Bearer token", errors);
-                break;
-
-            case SoapAuthMode.Basic:
-                RequireSecret(auth.Username, "Basic username", errors);
-                RequireSecret(auth.Password, "Basic password", errors);
-                break;
-
-            case SoapAuthMode.ApiKeyHeader:
-                RequireSecret(auth.Token, "API key token", errors);
-                if (string.IsNullOrWhiteSpace(auth.HeaderName))
-                {
-                    errors.Add(InvalidConfiguration("API key header name is required."));
-                }
-
-                break;
+            RequireSecret(auth.Token, "Bearer token", errors);
+            return;
         }
+
+        if (auth.Mode == SoapAuthMode.Basic)
+        {
+            RequireSecret(auth.Username, "Basic username", errors);
+            RequireSecret(auth.Password, "Basic password", errors);
+            return;
+        }
+
+        if (auth.Mode == SoapAuthMode.ApiKeyHeader)
+        {
+            RequireSecret(auth.Token, "API key token", errors);
+            if (string.IsNullOrWhiteSpace(auth.HeaderName))
+            {
+                errors.Add(InvalidConfiguration("API key header name is required."));
+            }
+
+            return;
+        }
+
+        errors.Add(InvalidConfiguration($"SOAP authentication mode '{auth.Mode}' is not supported."));
     }
 
     private static void RequireSecret(
@@ -607,26 +600,6 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
             return boolValue ? "true" : "false";
         }
 
-        if (value.TryGetValue<int>(out var intValue))
-        {
-            return intValue.ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (value.TryGetValue<long>(out var longValue))
-        {
-            return longValue.ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (value.TryGetValue<decimal>(out var decimalValue))
-        {
-            return decimalValue.ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (value.TryGetValue<double>(out var doubleValue))
-        {
-            return doubleValue.ToString(CultureInfo.InvariantCulture);
-        }
-
         return value.ToJsonString(AxolotlJson.Options);
     }
 
@@ -653,28 +626,32 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
             return;
         }
 
-        switch (configuration.Auth.Mode)
+        if (configuration.Auth.Mode == SoapAuthMode.Bearer && configuration.Auth.Token is not null)
         {
-            case SoapAuthMode.Bearer when configuration.Auth.Token is not null:
-                request.Headers.Authorization = new AuthenticationHeaderValue(
-                    "Bearer",
-                    ResolveRequiredSecret(configuration.Auth.Token, resolvedSecrets, "Bearer token"));
-                break;
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                ResolveRequiredSecret(configuration.Auth.Token, resolvedSecrets, "Bearer token"));
+            return;
+        }
 
-            case SoapAuthMode.Basic when configuration.Auth.Username is not null &&
-                configuration.Auth.Password is not null:
-                var username = ResolveRequiredSecret(configuration.Auth.Username, resolvedSecrets, "Basic username");
-                var password = ResolveRequiredSecret(configuration.Auth.Password, resolvedSecrets, "Basic password");
-                var value = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
-                request.Headers.Authorization = new AuthenticationHeaderValue("Basic", value);
-                break;
+        if (configuration.Auth.Mode == SoapAuthMode.Basic &&
+            configuration.Auth.Username is not null &&
+            configuration.Auth.Password is not null)
+        {
+            var username = ResolveRequiredSecret(configuration.Auth.Username, resolvedSecrets, "Basic username");
+            var password = ResolveRequiredSecret(configuration.Auth.Password, resolvedSecrets, "Basic password");
+            var value = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Basic", value);
+            return;
+        }
 
-            case SoapAuthMode.ApiKeyHeader when configuration.Auth.Token is not null &&
-                configuration.Auth.HeaderName is not null:
-                request.Headers.TryAddWithoutValidation(
-                    configuration.Auth.HeaderName,
-                    ResolveRequiredSecret(configuration.Auth.Token, resolvedSecrets, "API key token"));
-                break;
+        if (configuration.Auth.Mode == SoapAuthMode.ApiKeyHeader &&
+            configuration.Auth.Token is not null &&
+            configuration.Auth.HeaderName is not null)
+        {
+            request.Headers.TryAddWithoutValidation(
+                configuration.Auth.HeaderName,
+                ResolveRequiredSecret(configuration.Auth.Token, resolvedSecrets, "API key token"));
         }
     }
 
@@ -696,11 +673,6 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
         SoapAdapterConfiguration configuration,
         CancellationToken cancellationToken)
     {
-        if (response.Content is null)
-        {
-            return null;
-        }
-
         var responseText = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         if (configuration.ResponseBodySizeLimitBytes is { } limit &&
@@ -767,7 +739,7 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
             ["soap.elapsed_ms"] = elapsed.TotalMilliseconds.ToString("0.###", CultureInfo.InvariantCulture)
         };
 
-        if (response.Content?.Headers.ContentType is not null)
+        if (response.Content.Headers.ContentType is not null)
         {
             metadata["soap.response.content_type"] = response.Content.Headers.ContentType.ToString();
         }
@@ -775,11 +747,6 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
         foreach (var header in response.Headers)
         {
             metadata[$"soap.response.header.{header.Key}"] = string.Join(",", header.Value);
-        }
-
-        if (response.Content is null)
-        {
-            return metadata;
         }
 
         foreach (var header in response.Content.Headers)
@@ -795,7 +762,7 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
         var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["soap.method"] = request.Method.Method,
-            ["soap.url"] = request.RequestUri?.ToString() ?? string.Empty
+            ["soap.url"] = request.RequestUri!.ToString()
         };
 
         foreach (var header in request.Headers)
@@ -900,5 +867,5 @@ public sealed class SoapOperationAdapter : IAxolotlOperationAdapter
         };
     }
 
-    private sealed record SoapFault(string? Code, string? Reason);
+    private sealed record SoapFault(string? Code, string Reason);
 }

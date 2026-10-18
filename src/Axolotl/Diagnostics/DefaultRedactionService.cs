@@ -71,8 +71,7 @@ public sealed class DefaultRedactionService : IRedactionService
             RedactJsonPath(clone, path);
         }
 
-        RedactSecretValues(clone, resolvedSecrets.Values);
-        return clone;
+        return RedactSecretValues(clone, resolvedSecrets.Values);
     }
 
     /// <inheritdoc />
@@ -176,7 +175,7 @@ public sealed class DefaultRedactionService : IRedactionService
         }
     }
 
-    private static void RedactSecretValues(JsonNode node, IEnumerable<string> secretValues)
+    private static JsonNode RedactSecretValues(JsonNode node, IEnumerable<string> secretValues)
     {
         switch (node)
         {
@@ -185,22 +184,31 @@ public sealed class DefaultRedactionService : IRedactionService
                 {
                     if (property.Value is not null)
                     {
-                        RedactSecretValues(property.Value, secretValues);
+                        var redactedValue = RedactSecretValues(property.Value, secretValues);
+                        if (!ReferenceEquals(property.Value, redactedValue))
+                        {
+                            jsonObject[property.Key] = redactedValue;
+                        }
                     }
                 }
 
-                break;
+                return jsonObject;
 
             case JsonArray jsonArray:
-                foreach (var item in jsonArray.ToArray())
+                for (var index = 0; index < jsonArray.Count; index++)
                 {
+                    var item = jsonArray[index];
                     if (item is not null)
                     {
-                        RedactSecretValues(item, secretValues);
+                        var redactedItem = RedactSecretValues(item, secretValues);
+                        if (!ReferenceEquals(item, redactedItem))
+                        {
+                            jsonArray[index] = redactedItem;
+                        }
                     }
                 }
 
-                break;
+                return jsonArray;
 
             case JsonValue jsonValue when jsonValue.TryGetValue<string>(out var text):
                 var redacted = text;
@@ -211,10 +219,13 @@ public sealed class DefaultRedactionService : IRedactionService
 
                 if (!string.Equals(text, redacted, StringComparison.Ordinal))
                 {
-                    node.ReplaceWith(JsonValue.Create(redacted));
+                    return JsonValue.Create(redacted)!;
                 }
 
-                break;
+                return jsonValue;
+
+            default:
+                return node;
         }
     }
 }

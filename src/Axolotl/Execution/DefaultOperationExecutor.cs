@@ -450,23 +450,21 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
     {
         var retryPolicy = adapterRequest.Operation.ExecutionPolicy.Retry;
         var maxRetries = Math.Max(0, retryPolicy.Attempts);
-        AdapterExecutionResult? lastResult = null;
         var retryAttempts = 0;
 
-        for (var attempt = 0; attempt <= maxRetries; attempt++)
+        for (var attempt = 0; ; attempt++)
         {
             try
             {
                 var result = await ExecuteAdapterAttemptAsync(adapter, adapterRequest, cancellationToken)
                     .ConfigureAwait(false);
 
-                lastResult = result;
                 if (result.Succeeded)
                 {
                     return new AdapterExecutionOutcome(result, retryAttempts, null);
                 }
 
-                if (result.Error?.Retryable == true && attempt == maxRetries)
+                if (result.Error?.Retryable == true && attempt >= maxRetries)
                 {
                     return new AdapterExecutionOutcome(
                         result,
@@ -488,16 +486,16 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
                     Retryable = true
                 };
 
-                lastResult = new AdapterExecutionResult
+                var timeoutResult = new AdapterExecutionResult
                 {
                     Succeeded = false,
                     Error = timeoutError
                 };
 
-                if (attempt == maxRetries)
+                if (attempt >= maxRetries)
                 {
                     return new AdapterExecutionOutcome(
-                        lastResult,
+                        timeoutResult,
                         retryAttempts,
                         maxRetries > 0 ? RetryExhausted("Retry attempts were exhausted.") : timeoutError);
                 }
@@ -521,14 +519,6 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
             }
         }
 
-        return new AdapterExecutionOutcome(
-            lastResult ?? new AdapterExecutionResult
-            {
-                Succeeded = false,
-                Error = AdapterExecutionFailed("Adapter execution failed.")
-            },
-            retryAttempts,
-            RetryExhausted("Retry attempts were exhausted."));
     }
 
     private static async ValueTask<AdapterExecutionResult> ExecuteAdapterAttemptAsync(
@@ -656,7 +646,7 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
                 Message = $"Request type '{requestType.FullName}' is not bound to an Axolotl operation.",
                 Metadata = new Dictionary<string, string>
                 {
-                    ["request.type"] = requestType.FullName ?? requestType.Name
+                    ["request.type"] = requestType.FullName!
                 }
             }
         };

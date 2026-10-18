@@ -39,4 +39,54 @@ public sealed class ConfigurationModuleTests
 
         Assert.AreEqual("crm-token", value);
     }
+
+    /// <summary>
+    /// Verifies environment, missing configuration, unsupported reference, and argument guard behavior.
+    /// </summary>
+    [TestMethod]
+    public async Task DefaultResolverHandlesAllReferenceKinds()
+    {
+        const string variableName = "AXOLOTL_CONFIGURATION_TEST_VALUE";
+        var previousValue = Environment.GetEnvironmentVariable(variableName);
+        try
+        {
+            Environment.SetEnvironmentVariable(variableName, "environment-value");
+            var resolver = new DefaultSecretResolver(null);
+            var context = new OperationExecutionContext();
+
+            Assert.AreEqual("environment-value", await resolver.ResolveAsync(
+                SecretReference.Parse("${env.AXOLOTL_CONFIGURATION_TEST_VALUE}"),
+                context,
+                CancellationToken.None));
+            Assert.IsNull(await resolver.ResolveAsync(
+                SecretReference.Parse("${config:Missing:Value}"),
+                context,
+                CancellationToken.None));
+            Assert.IsNull(await resolver.ResolveAsync(
+                SecretReference.Parse("${secret.vault.value}"),
+                context,
+                CancellationToken.None));
+            Assert.IsNull(await resolver.ResolveAsync(
+                new SecretReference
+                {
+                    Kind = (SecretReferenceKind)999,
+                    Key = "ignored",
+                    Expression = "${unknown.ignored}"
+                },
+                context,
+                CancellationToken.None));
+            await Assert.ThrowsExceptionAsync<ArgumentNullException>(async () => await resolver.ResolveAsync(
+                null!,
+                context,
+                CancellationToken.None));
+            await Assert.ThrowsExceptionAsync<ArgumentNullException>(async () => await resolver.ResolveAsync(
+                SecretReference.Parse("${env.AXOLOTL_CONFIGURATION_TEST_VALUE}"),
+                null!,
+                CancellationToken.None));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variableName, previousValue);
+        }
+    }
 }

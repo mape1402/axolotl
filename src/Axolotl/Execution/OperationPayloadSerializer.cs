@@ -70,7 +70,7 @@ public sealed class DefaultOperationPayloadSerializer : IOperationPayloadSeriali
                 .Where(pair => pair.Value is not null)
                 .ToDictionary(
                     pair => pair.Key,
-                    pair => pair.Value?.ToString() ?? string.Empty,
+                    pair => pair.Value!.ToString()!,
                     StringComparer.Ordinal);
         }
 

@@ -225,6 +225,81 @@ public sealed class ExecutorPipelineCoverageTests
         Assert.AreEqual(nameof(NotSupportedException), unsupported.Error?.Metadata["exception.type"]);
     }
 
+    /// <summary>
+    /// Verifies versioned request misses, target-neutral validations, and retryable timeout recovery.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecutorHandlesVersionedBindingsAndRetryableTimeouts()
+    {
+        var operation = CreateOperation() with
+        {
+            Validations =
+            [
+                new OperationValidationReference { Id = "all" },
+                new OperationValidationReference { Id = "input", Target = "Input" },
+                new OperationValidationReference { Id = "output", Target = "Output" }
+            ]
+        };
+        var observedTargets = new List<(OperationValidationTarget Target, int Count)>();
+        var validator = new DelegateValidator(request =>
+        {
+            observedTargets.Add((request.Target, request.Validations.Length));
+            return OperationValidationResult.Success;
+        });
+        var timeoutThenSuccess = new DelegateAdapter("test", new Queue<Func<AdapterExecutionRequest, CancellationToken, ValueTask<AdapterExecutionResult>>>(
+        [
+            (_, _) => throw new OperationCanceledException(),
+            (_, _) => ValueTask.FromResult(new AdapterExecutionResult { Succeeded = true, Status = "recovered" })
+        ]));
+        var retryOperation = operation with
+        {
+            ExecutionPolicy = new ExecutionPolicy
+            {
+                Retry = new RetryPolicy { Attempts = 1, Strategy = RetryBackoffStrategy.None }
+            }
+        };
+
+        var result = await CreateExecutor(timeoutThenSuccess, options => options with { Validator = validator })
+            .ExecuteAsync(CreateRequest(retryOperation));
+        Assert.AreEqual(OperationExecutionStatus.Succeeded, result.Status);
+        Assert.AreEqual(1, result.RetryAttempts);
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                (OperationValidationTarget.Input, 2),
+                (OperationValidationTarget.Output, 2)
+            },
+            observedTargets);
+
+        var versionedMiss = await CreateExecutor(SuccessAdapter(), options => options with
+        {
+            RequestRegistry = new AxolotlRequestRegistry([typeof(ExecutorPipelineCoverageTests).Assembly])
+        }).ExecuteAsync((IAxolotlRequest)new VersionedRequest());
+        Assert.AreEqual(OperationErrorCode.OperationNotFound, versionedMiss.Error?.Code);
+        Assert.AreEqual("2.0.0", versionedMiss.Error?.Metadata["operation.version"]);
+
+        var typedMiss = await CreateExecutor(SuccessAdapter(), options => options with
+        {
+            RequestRegistry = new AxolotlRequestRegistry([typeof(ExecutorPipelineCoverageTests).Assembly])
+        }).ExecuteAsync<ResponseModel>(new TypedRequest { Id = 10 });
+        Assert.AreEqual(OperationExecutionStatus.Failed, typedMiss.Status);
+        Assert.IsNull(typedMiss.Output);
+
+        var requiredSecretOperation = operation with
+        {
+            RequiredSecrets = [SecretReference.Parse("${secret.vault.token}")]
+        };
+        var secretResult = await CreateExecutor(SuccessAdapter(), options => options with
+        {
+            SecretResolver = new DelegateSecretResolver(_ => "resolved")
+        }).ExecuteAsync(CreateRequest(requiredSecretOperation));
+        Assert.AreEqual(OperationExecutionStatus.Succeeded, secretResult.Status);
+
+        var exhaustedTimeout = await CreateExecutor(new DelegateAdapter("test", (_, _) => throw new OperationCanceledException()))
+            .ExecuteAsync(CreateRequest(retryOperation));
+        Assert.AreEqual(OperationErrorCode.RetryExhausted, exhaustedTimeout.Error?.Code);
+    }
+
     private static DefaultOperationExecutor CreateExecutor(
         IAxolotlOperationAdapter adapter,
         Func<OperationExecutorOptions, OperationExecutorOptions>? configure = null)
@@ -467,6 +542,11 @@ public sealed class ExecutorPipelineCoverageTests
     }
 
     private sealed class UnboundRequest : IAxolotlRequest
+    {
+    }
+
+    [AxolotlOperation("test.operation", Version = "2.0.0")]
+    private sealed class VersionedRequest : IAxolotlRequest
     {
     }
 

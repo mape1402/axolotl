@@ -30,6 +30,9 @@ public static class AxolotlJson
 
 internal sealed class SecretReferenceJsonConverter : JsonConverter<SecretReference>
 {
+    /// <inheritdoc />
+    public override bool HandleNull => true;
+
     public override SecretReference? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Null)
@@ -39,10 +42,7 @@ internal sealed class SecretReferenceJsonConverter : JsonConverter<SecretReferen
 
         if (reader.TokenType == JsonTokenType.String)
         {
-            var expression = reader.GetString();
-            return expression is null
-                ? null
-                : SecretReference.Parse(expression);
+            return SecretReference.Parse(reader.GetString()!);
         }
 
         if (reader.TokenType == JsonTokenType.StartObject)
