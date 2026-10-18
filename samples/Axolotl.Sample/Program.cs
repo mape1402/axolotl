@@ -30,7 +30,7 @@ internal static class Program
                 .FromAssemblyContaining<SampleCustomerRequest>())
             .UseYamlDefinitions()
             .UseFileSystemStorage(storage => storage
-                .FromFiles("samples/*.yaml"))
+                .FromFiles(Path.Combine(AppContext.BaseDirectory, "samples", "*.yaml")))
             .UseHttp(http =>
                 http.HttpClient.ConfigurePrimaryHttpMessageHandler<SampleHttpMessageHandler>());
 
@@ -95,7 +95,9 @@ internal sealed class SampleRunner : ISampleRunner
                 Source = "sample"
             }).ConfigureAwait(false);
 
-        Ensure(result.Status == OperationExecutionStatus.Succeeded, $"Execution failed with status {result.Status}.");
+        Ensure(
+            result.Status == OperationExecutionStatus.Succeeded,
+            $"Execution failed with status {result.Status}: {result.Error?.Message}");
         Ensure(result.Output?.CustomerId == "crm-cust-001", "Unexpected customer id.");
         Ensure(
             recorder.RequestUri?.ToString().StartsWith(

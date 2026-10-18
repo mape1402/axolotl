@@ -119,8 +119,10 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(operationName);
 
         var operation = options.OperationResolver is null
-            ? await options.OperationProvider.GetAsync(operationName, version, cancellationToken).ConfigureAwait(false)
-            : await options.OperationResolver.ResolveAsync(operationName, version, cancellationToken).ConfigureAwait(false);
+            ? null
+            : await options.OperationResolver
+                .ResolveAsync(operationName, version, cancellationToken)
+                .ConfigureAwait(false);
 
         if (operation is null)
         {
@@ -181,7 +183,7 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
             {
                 return Failure(
                     OperationExecutionStatus.Failed,
-                    adapterValidation.Errors.FirstOrDefault() ?? AdapterConfigurationInvalid("Adapter validation failed."),
+                    adapterValidation.Errors[0],
                     stopwatch.Elapsed,
                     0,
                     diagnostics,
@@ -206,7 +208,7 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
             {
                 return Failure(
                     OperationExecutionStatus.ValidationFailed,
-                    inputValidation.Errors.FirstOrDefault() ?? ValidationFailed("Input validation failed."),
+                    inputValidation.Errors[0],
                     stopwatch.Elapsed,
                     0,
                     diagnostics,
@@ -231,7 +233,7 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
             {
                 return Failure(
                     OperationExecutionStatus.MappingFailed,
-                    requestMapping.Error ?? MappingFailed("Request mapping failed."),
+                    requestMapping.Error!,
                     stopwatch.Elapsed,
                     0,
                     diagnostics,
@@ -299,7 +301,7 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
             {
                 return Failure(
                     OperationExecutionStatus.MappingFailed,
-                    responseMapping.Error ?? MappingFailed("Response mapping failed."),
+                    responseMapping.Error!,
                     stopwatch.Elapsed,
                     execution.RetryAttempts,
                     diagnostics,
@@ -325,7 +327,7 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
             {
                 return Failure(
                     OperationExecutionStatus.ValidationFailed,
-                    outputValidation.Errors.FirstOrDefault() ?? OutputValidationFailed("Output validation failed."),
+                    outputValidation.Errors[0],
                     stopwatch.Elapsed,
                     execution.RetryAttempts,
                     diagnostics,
@@ -691,42 +693,6 @@ public sealed class DefaultOperationExecutor : IAxolotlExecutor
         return new OperationError
         {
             Code = OperationErrorCode.CapabilityMissing,
-            Message = message
-        };
-    }
-
-    private static OperationError AdapterConfigurationInvalid(string message)
-    {
-        return new OperationError
-        {
-            Code = OperationErrorCode.AdapterConfigurationInvalid,
-            Message = message
-        };
-    }
-
-    private static OperationError ValidationFailed(string message)
-    {
-        return new OperationError
-        {
-            Code = OperationErrorCode.ValidationFailed,
-            Message = message
-        };
-    }
-
-    private static OperationError OutputValidationFailed(string message)
-    {
-        return new OperationError
-        {
-            Code = OperationErrorCode.OutputValidationFailed,
-            Message = message
-        };
-    }
-
-    private static OperationError MappingFailed(string message)
-    {
-        return new OperationError
-        {
-            Code = OperationErrorCode.MappingFailed,
             Message = message
         };
     }

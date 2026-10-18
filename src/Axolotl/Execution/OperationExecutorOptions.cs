@@ -11,14 +11,10 @@ public sealed record OperationExecutorOptions
     public IAxolotlRequestRegistry RequestRegistry { get; init; } = AxolotlRequestRegistry.Empty;
 
     /// <summary>
-    /// Gets the resolver used to locate compiled operations by key.
+    /// Gets the optional resolver used to locate compiled operations by key.
+    /// Direct execution of a compiled operation does not require a resolver.
     /// </summary>
     public IOperationResolver? OperationResolver { get; init; }
-
-    /// <summary>
-    /// Gets the legacy provider used when an explicit operation resolver has not been configured.
-    /// </summary>
-    public IOperationProvider OperationProvider { get; init; } = EmptyOperationProvider.Instance;
 
     /// <summary>
     /// Gets the resolver used to locate adapters by operation kind.

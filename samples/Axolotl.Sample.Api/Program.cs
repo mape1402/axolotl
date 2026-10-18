@@ -1,5 +1,7 @@
 using Axolotl.Mesh.DependencyInjection;
 using Axolotl.Mesh.Storage.FileSystem.DependencyInjection;
+using Axolotl.Mesh.WebUI;
+using Axolotl.Mesh.WebUI.DependencyInjection;
 using Axolotl.Sample.Api;
 using Axolotl.Mesh;
 using System.Text.Json.Nodes;
@@ -20,11 +22,13 @@ builder.Services
         .InDirectory(builder.Environment.ContentRootPath)
         .FromFiles(builder.Configuration.GetSection("Axolotl:Operations:YamlFiles").Get<string[]>() ?? []))
     .UseHttp()
-    .UseSoap();
+    .UseSoap()
+    .UseWebUi();
 
 var app = builder.Build();
 
 app.MapGet("/health", (IHealthEndpoint endpoint) => endpoint.Get());
+app.MapAxolotlWebUi();
 
 app.MapPost("/customers", async (
     CreateCustomerRequest request,

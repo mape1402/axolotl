@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\Axolotl.Http\Axolotl.Http.csproj" />
     <ProjectReference Include="..\..\src\Axolotl.Soap\Axolotl.Soap.csproj" />
     <ProjectReference Include="..\..\src\Axolotl.Storage.FileSystem\Axolotl.Storage.FileSystem.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.WebUI\Axolotl.WebUI.csproj" />
     <ProjectReference Include="..\..\src\Axolotl.Yaml\Axolotl.Yaml.csproj" />
   </ItemGroup>
 

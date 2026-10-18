@@ -6,6 +6,14 @@ All notable changes to Axolotl will be documented in this file.
 
 ### Added
 
+- Added storage-agnostic operation definition contracts, compiled operation resolution, and cache invalidation.
+- Added file system and provider-neutral Entity Framework Core operation definition storage modules.
+- Added YAML definition decoder registration separate from definition storage.
+- Added mapping and validation provider registries plus optional ButterMorph, OctoMap, and Crabalidator modules.
+- Added OpenTelemetry-compatible execution tracing and metrics through an optional observer module.
+- Added operation definition management services and an opt-in WebUI with definition and test APIs.
+- Added integration coverage for storage, resolution, management, ButterMorph, OctoMap, Crabalidator, observability, and WebUI.
+
 - Added Iteration 0 library contracts for operation definitions, versions, compiled operations, execution context/results, errors, policies, and redaction.
 - Added adapter contracts, adapter execution/validation result models, and adapter capability primitives.
 - Added secret reference parsing/extraction plus the `ISecretResolver` abstraction.

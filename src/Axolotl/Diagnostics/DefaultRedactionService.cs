@@ -192,7 +192,7 @@ public sealed class DefaultRedactionService : IRedactionService
                 break;
 
             case JsonArray jsonArray:
-                foreach (var item in jsonArray)
+                foreach (var item in jsonArray.ToArray())
                 {
                     if (item is not null)
                     {

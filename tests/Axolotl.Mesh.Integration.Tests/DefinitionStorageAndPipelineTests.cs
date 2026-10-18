@@ -1,0 +1,421 @@
+using System.Text.Json.Nodes;
+using System.Net.Http.Json;
+using Axolotl.Mesh;
+using Axolotl.Mesh.ButterMorph.DependencyInjection;
+using Axolotl.Mesh.Crabalidator.DependencyInjection;
+using Axolotl.Mesh.DependencyInjection;
+using Axolotl.Mesh.Management;
+using Axolotl.Mesh.OctoMap.DependencyInjection;
+using Axolotl.Mesh.Observability;
+using Axolotl.Mesh.Storage.EntityFrameworkCore;
+using Axolotl.Mesh.Storage.FileSystem;
+using Axolotl.Mesh.Storage.FileSystem.DependencyInjection;
+using Axolotl.Mesh.Yaml;
+using Crabalidator;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OctoMap;
+using Axolotl.Mesh.WebUI;
+using Axolotl.Mesh.WebUI.DependencyInjection;
+
+namespace Axolotl.Mesh.Integration.Tests;
+
+/// <summary>
+/// Verifies modular operation definitions, storage, and optional pipeline providers.
+/// </summary>
+[TestClass]
+public sealed class DefinitionStorageAndPipelineTests
+{
+    /// <summary>
+    /// Verifies that a file system store resolves, caches, invalidates, and manages YAML definitions.
+    /// </summary>
+    [TestMethod]
+    public async Task FileSystemStoreResolverAndManagementWorkTogether()
+    {
+        var directory = Directory.CreateTempSubdirectory("axolotl-definition-store-");
+        try
+        {
+            var store = new FileSystemOperationDefinitionStore(new FileSystemOperationDefinitionStoreOptions
+            {
+                RootDirectory = directory.FullName,
+                FilePatterns = { Path.Combine(directory.FullName, "*.yaml") }
+            });
+            var decoders = new OperationDefinitionDecoderRegistry(
+            [
+                new YamlOperationDefinitionDecoder(new OperationYamlLoader())
+            ]);
+            var resolver = new DefaultOperationResolver(store, decoders, new DefaultOperationCompiler());
+            var management = new OperationDefinitionManagementService(
+                store,
+                decoders,
+                new DefaultOperationCompiler(),
+                resolver);
+
+            var saved = await management.SaveAsync(new OperationDefinitionWriteRequest
+            {
+                Id = "customers.create.yaml",
+                Format = OperationDefinitionFormat.Yaml,
+                Content = CreateYaml("customers.create", "http")
+            });
+            var cached = await resolver.ResolveAsync("customers.create");
+            var missing = await resolver.ResolveAsync("does.not.exist");
+            var listed = await ToListAsync(management.ListAsync());
+            var inspected = await management.GetAsync(saved.Definition.Id);
+            var invalid = await management.ValidateAsync(new OperationDefinitionWriteRequest
+            {
+                Id = "invalid.txt",
+                Format = "unknown",
+                Content = "content"
+            });
+
+            Assert.IsTrue(saved.Summary.IsValid);
+            Assert.IsNotNull(cached);
+            Assert.IsNull(missing);
+            Assert.AreEqual(1, listed.Count);
+            Assert.IsNotNull(inspected);
+            Assert.IsFalse(invalid.IsValid);
+
+            await management.SaveAsync(new OperationDefinitionWriteRequest
+            {
+                Id = "customers.create.yaml",
+                Format = OperationDefinitionFormat.Yaml,
+                Content = CreateYaml("customers.create", "soap")
+            });
+            var refreshed = await resolver.ResolveAsync("customers.create");
+            var deleted = await management.DeleteAsync(saved.Definition.Id);
+
+            Assert.AreEqual("soap", refreshed?.Kind);
+            Assert.IsTrue(deleted);
+            Assert.IsFalse(await management.DeleteAsync(saved.Definition.Id));
+            Assert.ThrowsException<InvalidOperationException>(() => store.UpsertAsync(new OperationDefinitionWriteRequest
+            {
+                Id = "..\\outside.yaml",
+                Format = OperationDefinitionFormat.Yaml,
+                Content = "content"
+            }).AsTask().GetAwaiter().GetResult());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that the Entity Framework Core store remains provider-neutral while supporting revisions and deletion.
+    /// </summary>
+    [TestMethod]
+    public async Task EntityFrameworkCoreStorePersistsDefinitions()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"axolotl-{Guid.NewGuid():N}.db");
+        try
+        {
+            var options = new DbContextOptionsBuilder<TestOperationDbContext>()
+                .UseSqlite($"Data Source={databasePath};Pooling=False")
+                .Options;
+            await using (var context = new TestOperationDbContext(options))
+            {
+                await context.Database.EnsureCreatedAsync();
+                var store = new EntityFrameworkOperationDefinitionStore<TestOperationDbContext>(context);
+
+                var first = await store.UpsertAsync(new OperationDefinitionWriteRequest
+                {
+                    Id = "customer-definition",
+                    Format = OperationDefinitionFormat.Yaml,
+                    Content = CreateYaml("customers.create", "http"),
+                    Metadata = new Dictionary<string, string> { ["owner"] = "tests" }
+                });
+                var second = await store.UpsertAsync(new OperationDefinitionWriteRequest
+                {
+                    Id = "customer-definition",
+                    Format = OperationDefinitionFormat.Yaml,
+                    Content = CreateYaml("customers.create", "soap")
+                });
+                var definitions = await ToListAsync(store.ReadAsync());
+
+                Assert.AreEqual(1L, first.Revision);
+                Assert.AreEqual(2L, second.Revision);
+                Assert.AreEqual("soap", definitions.Single().Content.Contains("kind: soap", StringComparison.Ordinal) ? "soap" : "http");
+                Assert.IsTrue(await store.DeleteAsync("customer-definition"));
+                Assert.IsFalse(await store.DeleteAsync("customer-definition"));
+            }
+        }
+        finally
+        {
+            if (File.Exists(databasePath))
+            {
+                File.Delete(databasePath);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that ButterMorph maps and validates definition-provided DSL documents.
+    /// </summary>
+    [TestMethod]
+    public async Task ButterMorphProviderMapsAndValidatesDefinitionDsl()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddAxolotl().UseButterMorph();
+        await using var provider = services.BuildServiceProvider();
+        var mapper = provider.GetRequiredService<IOperationPayloadMapperResolver>();
+        var validator = provider.GetRequiredService<IOperationPayloadValidatorResolver>();
+
+        var mapping = await mapper.MapAsync(new OperationMappingRequest
+        {
+            Operation = CreateCompiledOperation(),
+            Stage = OperationMappingStage.Request,
+            Mapping = new OperationMappingReference
+            {
+                Id = "customer-map",
+                Provider = "buttermorph",
+                Snapshot = new JsonObject
+                {
+                    ["dsl"] = "target { externalName: $source.name }"
+                }
+            },
+            Payload = JsonNode.Parse("{\"name\":\"Ada\"}")
+        }, CancellationToken.None);
+        var validation = await validator.ValidateAsync(new OperationValidationRequest
+        {
+            Operation = CreateCompiledOperation(),
+            Target = OperationValidationTarget.Input,
+            Validations =
+            [
+                new OperationValidationReference
+                {
+                    Id = "quantity-check",
+                    Provider = "buttermorph",
+                    Snapshot = new JsonObject
+                    {
+                        ["dsl"] = "validate { assert gt($source.quantity, 10): \"Quantity must be greater than ten\" }"
+                    }
+                }
+            ],
+            Payload = JsonNode.Parse("{\"quantity\":2}")
+        }, CancellationToken.None);
+
+        Assert.IsTrue(mapping.Succeeded);
+        Assert.AreEqual("Ada", mapping.Payload?["externalName"]?.GetValue<string>());
+        Assert.IsFalse(validation.Succeeded);
+        Assert.AreEqual(OperationErrorCode.ValidationFailed, validation.Errors.Single().Code);
+    }
+
+    /// <summary>
+    /// Verifies that typed OctoMap and Crabalidator registrations run through the neutral pipeline.
+    /// </summary>
+    [TestMethod]
+    public async Task CodeFirstProvidersMapAndValidateTypedModels()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services
+            .AddAxolotl()
+            .UseOctoMap(mappings => mappings
+                .Configure(registration => registration.AddProfile<TestMapProfile>())
+                .Map<TestSource, TestDestination>("test-map"))
+            .UseCrabalidator(validations => validations
+                .Configure(registration => registration.AddValidator<TestSourceValidator>())
+                .Validate<TestSource>("test-validation"));
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+        var mapper = provider.GetRequiredService<IOperationPayloadMapperResolver>();
+        var validator = provider.GetRequiredService<IOperationPayloadValidatorResolver>();
+        var source = new TestSource { Name = string.Empty };
+
+        var mapped = await mapper.MapAsync(new OperationMappingRequest
+        {
+            Operation = CreateCompiledOperation(),
+            Stage = OperationMappingStage.Request,
+            Mapping = new OperationMappingReference { Id = "test-map", Provider = "octomap" },
+            SourceModel = new TestSource { Name = "Ada" }
+        }, CancellationToken.None);
+        var validated = await validator.ValidateAsync(new OperationValidationRequest
+        {
+            Operation = CreateCompiledOperation(),
+            Target = OperationValidationTarget.Input,
+            Validations = [new OperationValidationReference { Id = "test-validation", Provider = "crabalidator" }],
+            SourceModel = source
+        }, CancellationToken.None);
+        var unknownMapping = await mapper.MapAsync(new OperationMappingRequest
+        {
+            Operation = CreateCompiledOperation(),
+            Stage = OperationMappingStage.Request,
+            Mapping = new OperationMappingReference { Id = "missing", Provider = "octomap" },
+            SourceModel = source
+        }, CancellationToken.None);
+
+        Assert.IsTrue(mapped.Succeeded);
+        Assert.AreEqual("Ada", mapped.Payload?["name"]?.GetValue<string>());
+        Assert.IsFalse(validated.Succeeded);
+        Assert.IsFalse(unknownMapping.Succeeded);
+    }
+
+    /// <summary>
+    /// Verifies that telemetry observation accepts executions with and without correlation identifiers.
+    /// </summary>
+    [TestMethod]
+    public async Task TelemetryObserverObservesLifecycle()
+    {
+        using var observer = new AxolotlExecutionTelemetryObserver();
+        var operation = CreateCompiledOperation();
+        var context = new OperationExecutionContext();
+        await observer.OnStartedAsync(new OperationExecutionStarted { Operation = operation, Context = context }, CancellationToken.None);
+        await observer.OnCompletedAsync(new OperationExecutionCompleted
+        {
+            Operation = operation,
+            Context = context,
+            Result = new OperationExecutionResult
+            {
+                Status = OperationExecutionStatus.Failed,
+                Duration = TimeSpan.FromMilliseconds(4),
+                Error = new OperationError { Code = OperationErrorCode.AdapterExecutionFailed, Message = "failure" }
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Verifies that the WebUI maps a functional management surface over the shared management service.
+    /// </summary>
+    [TestMethod]
+    public async Task WebUiListsAndSavesDefinitions()
+    {
+        var directory = Directory.CreateTempSubdirectory("axolotl-webui-");
+        try
+        {
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Services
+                .AddAxolotl()
+                .UseYamlDefinitions()
+                .UseFileSystemStorage(storage => storage
+                    .InDirectory(directory.FullName)
+                    .FromFiles(Path.Combine(directory.FullName, "*.yaml")))
+                .UseWebUi();
+            await using var application = builder.Build();
+            application.MapAxolotlWebUi();
+            await application.StartAsync();
+            var client = application.GetTestClient();
+
+            var page = await client.GetStringAsync("/axolotl/");
+            var put = await client.PutAsJsonAsync("/axolotl/api/definitions/web.yaml", new
+            {
+                format = "yaml",
+                content = CreateYaml("web.operation", "http")
+            });
+            var list = await client.GetStringAsync("/axolotl/api/definitions");
+            var execute = await client.PostAsJsonAsync("/axolotl/api/execute", new
+            {
+                operationKey = "web.operation",
+                payload = new { id = "1" }
+            });
+
+            Assert.IsTrue(page.Contains("Axolotl Operations", StringComparison.Ordinal));
+            Assert.IsTrue(put.IsSuccessStatusCode);
+            Assert.IsTrue(list.Contains("web.operation", StringComparison.Ordinal));
+            Assert.IsTrue(execute.IsSuccessStatusCode);
+            await application.StopAsync();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static CompiledOperation CreateCompiledOperation()
+    {
+        return new CompiledOperation
+        {
+            OperationKey = "test.operation",
+            Version = "1.0.0",
+            Kind = "test",
+            AdapterConfiguration = new AdapterConfiguration
+            {
+                Kind = "test",
+                Settings = new JsonObject()
+            },
+            Checksum = "test"
+        };
+    }
+
+    private static string CreateYaml(string key, string kind)
+    {
+        return $$"""
+            key: {{key}}
+            version: 1.0.0
+            kind: {{kind}}
+            adapter: {}
+            """;
+    }
+
+    private static async Task<List<T>> ToListAsync<T>(IAsyncEnumerable<T> source)
+    {
+        var values = new List<T>();
+        await foreach (var value in source)
+        {
+            values.Add(value);
+        }
+
+        return values;
+    }
+
+    private sealed class TestOperationDbContext : AxolotlOperationDbContext
+    {
+        public TestOperationDbContext(DbContextOptions<TestOperationDbContext> options)
+            : base(options)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Represents the source model used by code-first provider tests.
+    /// </summary>
+    public sealed class TestSource
+    {
+        /// <summary>
+        /// Gets the source name.
+        /// </summary>
+        public required string Name { get; init; }
+    }
+
+    /// <summary>
+    /// Represents the destination model used by code-first provider tests.
+    /// </summary>
+    public sealed class TestDestination
+    {
+        /// <summary>
+        /// Gets the destination name.
+        /// </summary>
+        public required string Name { get; init; }
+    }
+
+    /// <summary>
+    /// Defines the test OctoMap profile.
+    /// </summary>
+    public sealed class TestMapProfile : OctoMapProfile
+    {
+        /// <inheritdoc />
+        public override void Configure(IOctoMapConfigurationBuilder builder)
+        {
+            builder.CreateMap<TestSource, TestDestination>();
+        }
+    }
+
+    /// <summary>
+    /// Defines the test Crabalidator validator.
+    /// </summary>
+    public sealed class TestSourceValidator : CrabValidator<TestSource>
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="TestSourceValidator"/> class.
+        /// </summary>
+        public TestSourceValidator()
+        {
+            RuleFor(source => source.Name).NotEmpty();
+        }
+    }
+}

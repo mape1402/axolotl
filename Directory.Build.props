@@ -34,6 +34,10 @@
     <None Include="../../README.md" Pack="true" Visible="false" PackagePath="" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(IsTestProject)' == 'true'">
+    <PackageReference Include="coverlet.collector" Version="6.0.4" PrivateAssets="all" />
+  </ItemGroup>
+
   <PropertyGroup>
     <Version Condition="'$(MinVerVersion)' != ''">$(MinVerVersion)</Version>
     <Version Condition="'$(MinVerVersion)' == ''">0.1.0</Version>

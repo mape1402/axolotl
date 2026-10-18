@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net9.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS8892</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.10" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="9.0.10" />
+    <PackageReference Include="MSTest.TestAdapter" Version="3.6.4" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.6.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Axolotl\Axolotl.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.ButterMorph\Axolotl.ButterMorph.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Crabalidator\Axolotl.Crabalidator.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Http\Axolotl.Http.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Management\Axolotl.Management.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.OctoMap\Axolotl.OctoMap.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Observability\Axolotl.Observability.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Storage.EntityFrameworkCore\Axolotl.Storage.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Storage.FileSystem\Axolotl.Storage.FileSystem.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Soap\Axolotl.Soap.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.WebUI\Axolotl.WebUI.csproj" />
+    <ProjectReference Include="..\..\src\Axolotl.Yaml\Axolotl.Yaml.csproj" />
+  </ItemGroup>
+
+</Project>
