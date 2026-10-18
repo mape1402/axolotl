@@ -41,7 +41,7 @@ public static class AxolotlServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Replaces the operation definition store used by the Axolotl engine.
+    /// Registers the operation definition store used by the Axolotl engine.
     /// </summary>
     /// <typeparam name="TStore">The operation definition store implementation.</typeparam>
     /// <param name="builder">The Axolotl builder.</param>
@@ -51,12 +51,17 @@ public static class AxolotlServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
 
+        if (builder.Services.Any(service => service.ServiceType == typeof(OperationDefinitionStoreRegistration)))
+        {
+            throw new InvalidOperationException(
+                "Only one operation definition store can be registered for an Axolotl engine instance.");
+        }
+
         builder.Services.RemoveAll<IOperationDefinitionStore>();
         builder.Services.AddSingleton<TStore>();
         builder.Services.AddSingleton<IOperationDefinitionStore>(serviceProvider =>
             serviceProvider.GetRequiredService<TStore>());
-        builder.Services.RemoveAll<IOperationResolver>();
-        builder.Services.AddSingleton<IOperationResolver, DefaultOperationResolver>();
+        builder.Services.AddSingleton(new OperationDefinitionStoreRegistration(typeof(TStore)));
 
         return builder;
     }
@@ -171,4 +176,6 @@ public static class AxolotlServiceCollectionExtensions
             Observers = serviceProvider.GetServices<IOperationExecutionObserver>().ToArray()
         };
     }
+
+    private sealed record OperationDefinitionStoreRegistration(Type StoreType);
 }
