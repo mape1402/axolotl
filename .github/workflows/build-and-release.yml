@@ -12,6 +12,8 @@ on:
       - '.release'
       - 'CHANGELOG.md'
       - 'README.md'
+      - 'coverage.runsettings'
+      - 'eng/**'
       - '*.sln'
       - 'Directory.Build.props'
   push:
@@ -24,6 +26,8 @@ on:
       - '.release'
       - 'CHANGELOG.md'
       - 'README.md'
+      - 'coverage.runsettings'
+      - 'eng/**'
       - '*.sln'
       - 'Directory.Build.props'
 
@@ -67,17 +71,9 @@ jobs:
       - name: Build
         run: dotnet build "$DOTNET_TARGET" --no-restore --configuration "$CONFIGURATION"
 
-      - name: Test
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ ! -d tests ]]; then
-            echo "No test projects found."
-            exit 0
-          fi
-
-          dotnet test "$DOTNET_TARGET" --no-build --configuration "$CONFIGURATION" --verbosity normal
+      - name: Verify tests and coverage
+        shell: pwsh
+        run: ./eng/verify-coverage.ps1 -Solution "$env:DOTNET_TARGET" -Configuration "$env:CONFIGURATION" -NoBuild
 
       - name: Resolve release marker
         id: release
