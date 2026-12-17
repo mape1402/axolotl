@@ -13,7 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ButterMorph" Version="2.1.1" />
+    <PackageReference Include="ButterMorph" Version="2.1.6" />
     <PackageReference Include="ButterMorph.Json" Version="2.1.1" />
   </ItemGroup>
 
