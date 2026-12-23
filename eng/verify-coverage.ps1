@@ -7,7 +7,10 @@ param(
     [string]$Configuration = "Release",
 
     [Parameter()]
-    [switch]$NoBuild
+    [switch]$NoBuild,
+
+    [Parameter()]
+    [string]$CoverageReport
 )
 
 $ErrorActionPreference = "Stop"
@@ -77,4 +80,9 @@ Write-Host "Branch coverage: $($branchRate * 100)%"
 
 if ($lineRate -ne [decimal]1 -or $branchRate -ne [decimal]1) {
     throw "Coverage must be 100% for lines and branches."
+}
+
+
+if ($CoverageReport) {
+    Copy-Item -LiteralPath $summaryPath -Destination $CoverageReport
 }

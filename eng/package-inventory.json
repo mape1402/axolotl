@@ -1,0 +1,150 @@
+{
+  "packages": [
+    {
+      "id": "Axolotl.Mesh.ButterMorph",
+      "project": "src/Axolotl.ButterMorph/Axolotl.ButterMorph.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Configuration",
+      "project": "src/Axolotl.Configuration/Axolotl.Configuration.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Crabalidator",
+      "project": "src/Axolotl.Crabalidator/Axolotl.Crabalidator.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Http",
+      "project": "src/Axolotl.Http/Axolotl.Http.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Management",
+      "project": "src/Axolotl.Management/Axolotl.Management.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Observability",
+      "project": "src/Axolotl.Observability/Axolotl.Observability.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.OctoMap",
+      "project": "src/Axolotl.OctoMap/Axolotl.OctoMap.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Soap",
+      "project": "src/Axolotl.Soap/Axolotl.Soap.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Storage.EntityFrameworkCore",
+      "project": "src/Axolotl.Storage.EntityFrameworkCore/Axolotl.Storage.EntityFrameworkCore.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Storage.FileSystem",
+      "project": "src/Axolotl.Storage.FileSystem/Axolotl.Storage.FileSystem.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.WebUI",
+      "project": "src/Axolotl.WebUI/Axolotl.WebUI.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh.Yaml",
+      "project": "src/Axolotl.Yaml/Axolotl.Yaml.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    },
+    {
+      "id": "Axolotl.Mesh",
+      "project": "src/Axolotl/Axolotl.csproj",
+      "kind": "library",
+      "frameworks": [
+        "net8.0",
+        "net9.0",
+        "net10.0"
+      ]
+    }
+  ],
+  "excludedProjects": [
+    "samples/Axolotl.Sample.Api/Axolotl.Sample.Api.csproj",
+    "samples/Axolotl.Sample/Axolotl.Sample.csproj",
+    "tests/Axolotl.Mesh.Configuration.Tests/Axolotl.Mesh.Configuration.Tests.csproj",
+    "tests/Axolotl.Mesh.Http.Tests/Axolotl.Mesh.Http.Tests.csproj",
+    "tests/Axolotl.Mesh.Integration.Tests/Axolotl.Mesh.Integration.Tests.csproj",
+    "tests/Axolotl.Mesh.Soap.Tests/Axolotl.Mesh.Soap.Tests.csproj",
+    "tests/Axolotl.Mesh.Tests/Axolotl.Mesh.Tests.csproj",
+    "tests/Axolotl.Mesh.Yaml.Tests/Axolotl.Mesh.Yaml.Tests.csproj",
+    "tests/Axolotl.Tests/Axolotl.Tests.csproj"
+  ],
+  "coverage": {
+    "lineMinimum": 100,
+    "branchMinimum": 100,
+    "baselineEvidence": "Original eng/verify-coverage.ps1 runs the complete solution using coverage.runsettings and the pinned ReportGenerator to enforce 100% line and branch coverage. EC-357.",
+    "report": "artifacts/coverage/coverage.cobertura.xml"
+  }
+}
