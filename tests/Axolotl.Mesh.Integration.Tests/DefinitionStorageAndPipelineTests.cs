@@ -157,7 +157,7 @@ public sealed class DefinitionStorageAndPipelineTests
             await Assert.ThrowsExceptionAsync<ArgumentException>(async () => await management.DeleteAsync(" "));
             Assert.ThrowsException<InvalidOperationException>(() => store.UpsertAsync(new OperationDefinitionWriteRequest
             {
-                Id = "..\\outside.yaml",
+                Id = Path.Combine("..", "outside.yaml"),
                 Format = OperationDefinitionFormat.Yaml,
                 Content = "content"
             }).AsTask().GetAwaiter().GetResult());
