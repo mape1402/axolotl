@@ -42,6 +42,8 @@ $testArguments = @(
     "--configuration", $Configuration,
     "--settings", $settingsPath,
     "--collect:XPlat Code Coverage",
+    "--no-restore",
+    "--logger", "trx",
     "--results-directory", $runDirectory,
     "--verbosity", "minimal"
 )
