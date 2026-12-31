@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,12 +66,26 @@ def qualify_reports(filtered, inventory, restored_scope):
     return {'projects': len(restored_scope), 'frameworks': sum(len(value) for value in restored_scope.values()), 'vulnerabilities': 0}
 
 
-def restored_projects():
-    """Match the evaluated inventory to actual project.assets.json identities."""
+def source_projects():
+    """Bind the explicit inventory and solution to every tracked source project."""
+    tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', '*.csproj'], cwd=ROOT).decode().split('\0')
+    tracked = [path for path in tracked if path]
+    solution = (ROOT / 'Axolotl.sln').read_text(encoding='utf-8-sig')
+    solution_paths = [path.replace('\\', '/') for path in re.findall(
+        r'^Project\([^\n]*?\)\s*=\s*"[^"]*",\s*"([^"]+\.csproj)",', solution, re.MULTILINE)]
+    if not tracked or len(solution_paths) != len(set(solution_paths)) or set(solution_paths) != set(tracked):
+        raise ValueError('The audited solution must contain every tracked source project exactly once.')
     inventory = json.loads((ROOT / 'eng/package-inventory.json').read_text())
     paths = [package['project'] for package in inventory['packages']] + inventory['excludedProjects']
+    if len(paths) != len(set(paths)) or set(paths) != set(tracked):
+        raise ValueError('The package inventory must account for every tracked source project exactly once.')
+    return paths
+
+
+def restored_projects():
+    """Match the complete source scope to actual project.assets.json identities."""
     result = {}
-    for relative in paths:
+    for relative in source_projects():
         path = (ROOT / relative).resolve()
         if not path.is_relative_to(ROOT) or not path.is_file():
             raise ValueError('Project must be an explicit source file.')
@@ -79,11 +94,11 @@ def restored_projects():
         if Path(restore['projectPath']).resolve() != path:
             raise ValueError('Restored project identity differs from source.')
         targets = restore['originalTargetFrameworks']
-        if not isinstance(targets, list) or not targets:
-            raise ValueError('Restored frameworks are required.')
+        if (not isinstance(targets, list) or not targets
+                or any(not isinstance(target, str) or not target for target in targets)
+                or len(targets) != len(set(targets))):
+            raise ValueError('Complete unique restored frameworks are required.')
         result[str(path)] = set(targets)
-    if len(result) != len(paths):
-        raise ValueError('Duplicate source projects.')
     return result
 
 

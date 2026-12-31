@@ -41,11 +41,14 @@ jobs:
           python-version: '3.12'
       - name: Record toolchain
         run: dotnet --info
-      - name: Verify read-only release guard
+      - name: Verify audit scope and read-only release guard
         run: python -B -m unittest discover -s eng/tests -v
       - name: Restore
         if: ${{ !inputs.verify-release }}
         run: python eng/verify.py restore
+      - name: Audit every restored project and framework
+        if: ${{ !inputs.verify-release }}
+        run: python eng/audit.py
       - name: Build every solution project
         if: ${{ !inputs.verify-release }}
         run: python eng/verify.py build
